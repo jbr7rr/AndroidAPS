@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.graph.profile.ProfileCompareContent
 import app.aaps.core.graph.profile.buildBasalRows
@@ -56,6 +57,7 @@ import app.aaps.core.graph.profile.buildIsfRows
 import app.aaps.core.graph.profile.buildTargetRows
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.navigation.ElementType
+import app.aaps.core.interfaces.profile.PureProfile
 import app.aaps.core.objects.profile.ProfileSealed
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsTopAppBar
@@ -76,9 +78,33 @@ enum class ProfileType {
 
     MOTOL_DEFAULT,
     DPV_DEFAULT,
+    CIRCADIAN_DEFAULT,
     CURRENT,
     AVAILABLE_PROFILE,
     PROFILE_SWITCH
+}
+
+/** The profile types this screen can generate, as opposed to the ones it only displays. */
+private fun ProfileType.generatesProfile(): Boolean =
+    this == ProfileType.MOTOL_DEFAULT || this == ProfileType.DPV_DEFAULT || this == ProfileType.CIRCADIAN_DEFAULT
+
+/**
+ * Whether one side of the profile helper holds enough valid data to compare or clone.
+ *
+ * Motol and DPV keep their existing validity rule (DPV intentionally generates basal-only profiles
+ * with ISF/IC = 0, which semantic validation would reject). Circadian runs [isSemanticallyValid] so
+ * blank inputs and values scaled outside HardLimits cannot be compared or cloned.
+ */
+internal fun isProfileTabValid(
+    type: ProfileType,
+    tdd: Double,
+    weight: Double,
+    profile: PureProfile?,
+    isSemanticallyValid: (PureProfile) -> Boolean
+): Boolean = when (type) {
+    ProfileType.MOTOL_DEFAULT, ProfileType.DPV_DEFAULT -> (tdd > 0 || weight > 0) && profile != null
+    ProfileType.CIRCADIAN_DEFAULT                      -> profile != null && isSemanticallyValid(profile)
+    else                                               -> true
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,39 +128,47 @@ fun ProfileHelperScreen(
     val weights = remember { mutableStateListOf(0.0, 0.0) }
     val tdds = remember { mutableStateListOf(0.0, 0.0) }
     val pcts = remember { mutableStateListOf(32.0, 32.0) }
+    // Circadian starts every input blank (0 renders empty in NumberInputRow), keeping Motol/DPV
+    // defaults untouched and avoiding a unit-blind ISF default (the 3.4 helper started ISF at 50
+    // regardless of mg/dL or mmol/L).
+    val circadianAges = remember { mutableStateListOf(0, 0) }
+    val circadianPcts = remember { mutableStateListOf(0.0, 0.0) }
+    val isfs = remember { mutableStateListOf(0.0, 0.0) }
+    val ics = remember { mutableStateListOf(0.0, 0.0) }
+    val timeshifts = remember { mutableStateListOf(0.0, 0.0) }
     val profileIndices = remember { mutableStateListOf(0, 0) }
     val profileSwitchIndices = remember { mutableStateListOf(0, 0) }
 
-    // Check if comparison data is valid (both profiles have sufficient data)
-    val isCompareTabValid = run {
-        val profile0Valid = when (profileTypes[0]) {
-            ProfileType.MOTOL_DEFAULT, ProfileType.DPV_DEFAULT -> tdds[0] > 0 || weights[0] > 0
-            else                                               -> true
-        }
-        val profile1Valid = when (profileTypes[1]) {
-            ProfileType.MOTOL_DEFAULT, ProfileType.DPV_DEFAULT -> tdds[1] > 0 || weights[1] > 0
-            else                                               -> true
-        }
-        profile0Valid && profile1Valid
-    }
+    fun ageFor(index: Int) = if (profileTypes[index] == ProfileType.CIRCADIAN_DEFAULT) circadianAges[index] else ages[index]
+    fun pctFor(index: Int) = if (profileTypes[index] == ProfileType.CIRCADIAN_DEFAULT) circadianPcts[index] else pcts[index]
 
-    // Determine which profile index to use for Clone action
+    val units = viewModel.getUnits()
+    val profile0 = viewModel.getProfile(
+        ageFor(0), tdds[0], weights[0], pctFor(0) / 100.0,
+        profileTypes[0], profileIndices[0], profileSwitchIndices[0],
+        isfs[0], ics[0], timeshifts[0]
+    )
+    val profile1 = viewModel.getProfile(
+        ageFor(1), tdds[1], weights[1], pctFor(1) / 100.0,
+        profileTypes[1], profileIndices[1], profileSwitchIndices[1],
+        isfs[1], ics[1], timeshifts[1]
+    )
+
+    val profile0Valid = isProfileTabValid(profileTypes[0], tdds[0], weights[0], profile0, viewModel::isProfileValid)
+    val profile1Valid = isProfileTabValid(profileTypes[1], tdds[1], weights[1], profile1, viewModel::isProfileValid)
+    val isCompareTabValid = profile0Valid && profile1Valid
+
+    // Determine which profile index to use for Clone action. On the comparison tab prefer a
+    // generated profile that can actually be cloned.
     val cloneIndex = when {
-        selectedTab == 2 -> {
-            // On comparison tab, prefer profile 0 if it's MOTOL/DPV, otherwise profile 1
-            if (profileTypes[0] == ProfileType.MOTOL_DEFAULT || profileTypes[0] == ProfileType.DPV_DEFAULT) 0 else 1
-        }
-
+        selectedTab == 2 -> if (profileTypes[0].generatesProfile() && profile0Valid) 0 else 1
         else             -> selectedTab
     }
+    val cloneTargetValid = profileTypes[cloneIndex].generatesProfile() &&
+        if (cloneIndex == 0) profile0Valid else profile1Valid
 
     // Determine if Clone button should be shown in top bar (visible on all tabs when comparison is available)
-    val showCloneAction = isCompareTabValid && when (selectedTab) {
-        2    -> profileTypes[0] == ProfileType.MOTOL_DEFAULT || profileTypes[0] == ProfileType.DPV_DEFAULT ||
-            profileTypes[1] == ProfileType.MOTOL_DEFAULT || profileTypes[1] == ProfileType.DPV_DEFAULT
-
-        else -> profileTypes[selectedTab] == ProfileType.MOTOL_DEFAULT || profileTypes[selectedTab] == ProfileType.DPV_DEFAULT
-    }
+    val showCloneAction = isCompareTabValid && cloneTargetValid
 
     ProfileHelperContent(
         selectedTab = selectedTab,
@@ -145,22 +179,22 @@ fun ProfileHelperScreen(
         showCloneAction = showCloneAction,
         onCloneClick = {
             viewModel.copyToLocal(
-                ages[cloneIndex],
+                ageFor(cloneIndex),
                 tdds[cloneIndex],
                 weights[cloneIndex],
-                pcts[cloneIndex],
-                profileTypes[cloneIndex]
+                pctFor(cloneIndex),
+                profileTypes[cloneIndex],
+                isfs[cloneIndex],
+                ics[cloneIndex],
+                timeshifts[cloneIndex]
             )
         },
         onBackClick = onBackClick,
         focusManager = focusManager,
         comparisonContent = {
-            val profile0 = viewModel.getProfile(ages[0], tdds[0], weights[0], pcts[0] / 100.0, profileTypes[0], profileIndices[0], profileSwitchIndices[0])
-            val profile1 = viewModel.getProfile(ages[1], tdds[1], weights[1], pcts[1] / 100.0, profileTypes[1], profileIndices[1], profileSwitchIndices[1])
-
             if (profile0 != null && profile1 != null) {
-                val name0 = viewModel.getProfileName(ages[0], tdds[0], weights[0], pcts[0] / 100.0, profileTypes[0], profileIndices[0], profileSwitchIndices[0])
-                val name1 = viewModel.getProfileName(ages[1], tdds[1], weights[1], pcts[1] / 100.0, profileTypes[1], profileIndices[1], profileSwitchIndices[1])
+                val name0 = viewModel.getProfileName(ageFor(0), tdds[0], weights[0], pctFor(0) / 100.0, profileTypes[0], profileIndices[0], profileSwitchIndices[0])
+                val name1 = viewModel.getProfileName(ageFor(1), tdds[1], weights[1], pctFor(1) / 100.0, profileTypes[1], profileIndices[1], profileSwitchIndices[1])
 
                 val sealed1 = ProfileSealed.Pure(profile0, null)
                 val sealed2 = ProfileSealed.Pure(profile1, null)
@@ -171,11 +205,11 @@ fun ProfileHelperScreen(
                     icsRows = buildIcRows(sealed1, sealed2, viewModel.dateUtil),
                     icUnits = stringResource(InterfacesStrings.profile_carbs_per_unit),
                     isfsRows = buildIsfRows(sealed1, sealed2, viewModel.profileUtil, viewModel.dateUtil),
-                    isfUnits = stringResource(if (viewModel.getUnits() == GlucoseUnit.MGDL) InterfacesStrings.profile_isf_units_mgdl else InterfacesStrings.profile_isf_units_mmol),
+                    isfUnits = stringResource(if (units == GlucoseUnit.MGDL) InterfacesStrings.profile_isf_units_mgdl else InterfacesStrings.profile_isf_units_mmol),
                     basalsRows = buildBasalRows(sealed1, sealed2, viewModel.dateUtil),
                     basalUnits = stringResource(InterfacesStrings.profile_ins_units_per_hour),
                     targetsRows = buildTargetRows(sealed1, sealed2, viewModel.dateUtil, viewModel.profileUtil),
-                    targetUnits = viewModel.getUnits().displayLabel,
+                    targetUnits = units.displayLabel,
                     profileName1 = name0,
                     profileName2 = name1
                 )
@@ -219,6 +253,27 @@ fun ProfileHelperScreen(
                         )
                     }
 
+                    ProfileType.CIRCADIAN_DEFAULT                      -> {
+                        CircadianProfileContent(
+                            age = circadianAges[tabIndex],
+                            onAgeChange = { circadianAges[tabIndex] = it },
+                            tdd = tdds[tabIndex],
+                            onTddChange = { tdds[tabIndex] = it },
+                            pct = circadianPcts[tabIndex],
+                            onPctChange = { circadianPcts[tabIndex] = it },
+                            isf = isfs[tabIndex],
+                            onIsfChange = { isfs[tabIndex] = it },
+                            ic = ics[tabIndex],
+                            onIcChange = { ics[tabIndex] = it },
+                            timeshift = timeshifts[tabIndex],
+                            onTimeshiftChange = { timeshifts[tabIndex] = it },
+                            units = units,
+                            isfRange = viewModel.getIsfRange(),
+                            icRange = viewModel.getIcRange(),
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+
                     ProfileType.CURRENT                                -> {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -254,7 +309,7 @@ fun ProfileHelperScreen(
                 }
             }
 
-            if (profileTypes[tabIndex] == ProfileType.MOTOL_DEFAULT || profileTypes[tabIndex] == ProfileType.DPV_DEFAULT) {
+            if (profileTypes[tabIndex].generatesProfile()) {
                 Spacer(modifier = Modifier.height(16.dp))
 
                 ElevatedCard(
@@ -423,6 +478,7 @@ private fun ProfileTypeDropdown(
     val profileTypeOptions = listOf(
         ProfileType.MOTOL_DEFAULT to stringResource(UiStrings.motol_default_profile),
         ProfileType.DPV_DEFAULT to stringResource(UiStrings.dpv_default_profile),
+        ProfileType.CIRCADIAN_DEFAULT to stringResource(UiStrings.circadian_default_profile),
         ProfileType.CURRENT to stringResource(UiStrings.current_profile),
         ProfileType.AVAILABLE_PROFILE to stringResource(UiStrings.available_profile),
         ProfileType.PROFILE_SWITCH to stringResource(CoreUiStrings.careportal_profileswitch)
@@ -462,6 +518,7 @@ fun getProfileTypeDisplayName(type: ProfileType): String {
     return when (type) {
         ProfileType.MOTOL_DEFAULT     -> stringResource(UiStrings.motol_default_profile)
         ProfileType.DPV_DEFAULT       -> stringResource(UiStrings.dpv_default_profile)
+        ProfileType.CIRCADIAN_DEFAULT -> stringResource(UiStrings.circadian_default_profile)
         ProfileType.CURRENT           -> stringResource(UiStrings.current_profile)
         ProfileType.AVAILABLE_PROFILE -> stringResource(UiStrings.available_profile)
         ProfileType.PROFILE_SWITCH    -> stringResource(CoreUiStrings.careportal_profileswitch)
@@ -514,6 +571,98 @@ fun DefaultProfileContent(
             valueRange = 32.0..37.0,
             step = 1.0,
             unitLabel = CoreUiStrings.units_percent
+        )
+    }
+}
+
+/**
+ * Inputs for the Circadian generator.
+ *
+ * The ISF field is in the current glucose unit and changes its step with it: 1.0 for mg/dL,
+ * 0.1 for mmol/L. A zero value is rendered as an empty field by [NumberInputRow], so an untouched
+ * ISF is blank rather than a unit-blind 50.
+ *
+ * ISF and IC are nominal values: the generator divides them by the age-band factor. The note under
+ * the fields warns about that, and the screen validates the generated blocks before offering them.
+ *
+ * @see DefaultProfileCircadianPreview
+ */
+@Composable
+fun CircadianProfileContent(
+    age: Int, onAgeChange: (Int) -> Unit,
+    tdd: Double, onTddChange: (Double) -> Unit,
+    pct: Double, onPctChange: (Double) -> Unit,
+    isf: Double, onIsfChange: (Double) -> Unit,
+    ic: Double, onIcChange: (Double) -> Unit,
+    timeshift: Double, onTimeshiftChange: (Double) -> Unit,
+    units: GlucoseUnit,
+    isfRange: ClosedFloatingPointRange<Double>,
+    icRange: ClosedFloatingPointRange<Double>,
+    modifier: Modifier = Modifier
+) {
+    val isfStep = if (units == GlucoseUnit.MGDL) 1.0 else 0.1
+    val isfDecimals = if (units == GlucoseUnit.MGDL) 0 else 1
+    Column(modifier = modifier) {
+        Text(text = stringResource(UiStrings.profile_parameters), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 16.dp))
+        NumberInputRow(
+            labelRef = UiStrings.age,
+            value = age.toDouble(),
+            onValueChange = { onAgeChange(it.toInt()) },
+            valueRange = 1.0..100.0,
+            step = 1.0,
+            unitLabel = CoreUiStrings.units_years,
+            allowEmpty = true
+        )
+        NumberInputRow(
+            labelRef = CoreUiStrings.tdd_total,
+            value = tdd,
+            onValueChange = onTddChange,
+            valueRange = 0.0..200.0,
+            step = 1.0,
+            unitLabel = CoreUiStrings.units_insulin
+        )
+        NumberInputRow(
+            labelRef = UiStrings.basal_pct_from_tdd_label,
+            value = pct,
+            onValueChange = onPctChange,
+            valueRange = 30.0..60.0,
+            step = 1.0,
+            unitLabel = CoreUiStrings.units_percent,
+            allowEmpty = true
+        )
+        NumberInputRow(
+            labelRef = CoreUiStrings.isf_long_label,
+            value = isf,
+            onValueChange = onIsfChange,
+            valueRange = isfRange,
+            step = isfStep,
+            decimalPlaces = isfDecimals,
+            unitLabel = if (units == GlucoseUnit.MGDL) InterfacesStrings.profile_isf_units_mgdl else InterfacesStrings.profile_isf_units_mmol,
+            allowEmpty = true
+        )
+        NumberInputRow(
+            labelRef = CoreUiStrings.ic_long_label,
+            value = ic,
+            onValueChange = onIcChange,
+            valueRange = icRange,
+            step = 0.1,
+            decimalPlaces = 1,
+            unitLabel = InterfacesStrings.profile_carbs_per_unit,
+            allowEmpty = true
+        )
+        NumberInputRow(
+            labelRef = CoreUiStrings.timeshift_label,
+            value = timeshift,
+            onValueChange = onTimeshiftChange,
+            valueRange = Constants.CPP_TIMESHIFT_RANGE,
+            step = 1.0,
+            unitLabel = CoreUiStrings.units_hours
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(UiStrings.circadian_values_scaled_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
