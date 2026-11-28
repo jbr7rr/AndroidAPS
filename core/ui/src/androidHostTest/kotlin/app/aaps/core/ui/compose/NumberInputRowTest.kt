@@ -13,7 +13,9 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import app.aaps.core.keys.interfaces.TextRef
 import com.google.common.truth.Truth.assertThat
@@ -53,7 +55,11 @@ class NumberInputRowTest {
         plusButton = ctx.getString(CoreUiR.string.a11y_plus_button_description, ctx.getString(CoreUiR.string.time), stepText)
     }
 
-    private fun setRow(initial: Double, valueRange: ClosedFloatingPointRange<Double>) {
+    private fun setRow(
+        initial: Double,
+        valueRange: ClosedFloatingPointRange<Double>,
+        allowEmpty: Boolean = false
+    ) {
         compose.setContent {
             MaterialTheme {
                 var value by remember { mutableDoubleStateOf(initial) }
@@ -66,7 +72,8 @@ class NumberInputRowTest {
                     },
                     valueRange = valueRange,
                     step = 1.0,
-                    unitLabel = TextRef.Literal(UNIT)
+                    unitLabel = TextRef.Literal(UNIT),
+                    allowEmpty = allowEmpty
                 )
             }
         }
@@ -120,6 +127,43 @@ class NumberInputRowTest {
 
         assertThat(published.last()).isEqualTo(15.0)
         assertThat(fieldText()).isEmpty()
+    }
+
+    @Test
+    fun allowEmptyFocusingAndLeavingAnEmptyFieldDoesNotPublishTheMinimum() {
+        setRow(initial = 0.0, valueRange = 2.0..1000.0, allowEmpty = true)
+
+        field().performClick()
+        field().performImeAction()
+
+        assertThat(published).doesNotContain(2.0)
+        assertThat(published.lastOrNull() ?: 0.0).isEqualTo(0.0)
+        assertThat(fieldText()).isEmpty()
+    }
+
+    @Test
+    fun allowEmptyClearingTheFieldPublishesZeroInsteadOfTheRangeMinimum() {
+        setRow(initial = 0.0, valueRange = 2.0..1000.0, allowEmpty = true)
+
+        field().performClick()
+        field().performTextInput("5")
+        field().performTextClearance()
+        assertThat(published.last()).isEqualTo(0.0)
+
+        field().performImeAction()
+        assertThat(published.last()).isEqualTo(0.0)
+        assertThat(fieldText()).isEmpty()
+    }
+
+    @Test
+    fun allowEmptyOutOfRangeTypedValueStillClampsToTheRange() {
+        setRow(initial = 0.0, valueRange = 2.0..1000.0, allowEmpty = true)
+
+        field().performClick()
+        field().performTextInput("1")
+        field().performImeAction()
+
+        assertThat(published.last()).isEqualTo(2.0)
     }
 
     private companion object {
