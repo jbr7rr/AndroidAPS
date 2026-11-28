@@ -55,7 +55,7 @@ import kotlin.math.roundToInt
  * @param labelRef Display label
  * @param value Current numeric value
  * @param onValueChange Callback invoked when value changes, receives new value as Double. An emptied
- *   field is published as 0 at once when 0 is inside [valueRange].
+ *   field is published as 0 at once when 0 is inside [valueRange] or [allowEmpty] is true.
  * @param valueRange The range of values the input can represent
  * @param step Step increment for +/- buttons
  * @param unitLabel Unit label shown after the value
@@ -65,6 +65,8 @@ import kotlin.math.roundToInt
  * @param valueFormat Custom NumberFormat (overrides auto-created from decimalPlaces)
  * @param decimalPlaces Number of decimal places for value display (0 = integer, default). Ignored if valueFormat is set.
  * @param enabled Whether the input is interactive
+ * @param allowEmpty When true, an empty field represents "not set" (0.0) and commits 0.0 instead of
+ *   coercing to [valueRange].start even when 0.0 is outside [valueRange].
  * @param modifier Modifier for the root Column container
  *
  * @see NumberInputRowBasicPreview
@@ -90,6 +92,7 @@ fun NumberInputRow(
     enabled: Boolean = true,
     compact: Boolean = false,
     displayValue: String? = null,
+    allowEmpty: Boolean = false,
 ) {
     val effectiveValueFormat = valueFormat ?: remember(decimalPlaces) {
         NumberFormat.withDecimals(decimalPlaces)
@@ -159,6 +162,11 @@ fun NumberInputRow(
 
     fun validateAndCommit(text: String) {
         val cleaned = text.trim().replace(",", ".")
+        if (cleaned.isEmpty() && allowEmpty) {
+            isError = false
+            onValueChange(0.0)
+            return
+        }
         val parsed = if (cleaned.isEmpty()) 0.0 else cleaned.toDoubleOrNull()
         if (parsed == null) {
             isError = true
@@ -222,10 +230,10 @@ fun NumberInputRow(
                             // it (#5666). The text stays empty, because the sync above treats an empty
                             // field as 0.
                             //
-                            // Not when 0 is outside the range: there an empty field is no value yet, and
+                            // Not when 0 is outside the range (unless allowEmpty): there an empty field is no value yet, and
                             // publishing the lowest value would write it into the field while the user
                             // is about to type again.
-                            if (0.0 in valueRange) onValueChange(0.0)
+                            if (0.0 in valueRange || allowEmpty) onValueChange(0.0)
                         }
 
                         cleaned.toDoubleOrNull() == null  -> {
@@ -363,6 +371,7 @@ fun NumberInputRow(
     enabled: Boolean = true,
     compact: Boolean = false,
     displayValue: String? = null,
+    allowEmpty: Boolean = false,
 ) = NumberInputRow(
     labelRef = if (labelResId != 0) TextRef.AndroidRes(labelResId) else null,
     value = value,
@@ -379,4 +388,5 @@ fun NumberInputRow(
     enabled = enabled,
     compact = compact,
     displayValue = displayValue,
+    allowEmpty = allowEmpty,
 )
