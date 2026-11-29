@@ -290,6 +290,7 @@
     <string name="pref_summary_theme_switcher">Choose dark, light, or to follow the system theme</string>
     <string name="pref_title_app_color_scheme">App Color Scheme</string>
     <string name="pref_dark_theme">Dark theme</string>
+    <string name="pref_true_black_theme">True black theme</string>
     <string name="pref_light_theme">Light theme</string>
     <string name="pref_follow_system_theme">Use device theme</string>
 

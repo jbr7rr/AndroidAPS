@@ -105,6 +105,7 @@ enum class StringKey(
         preferenceType = PreferenceType.LIST,
         entriesRefs = mapOf(
             "dark" to KeysStrings.pref_dark_theme,
+            "true_black" to KeysStrings.pref_true_black_theme,
             "light" to KeysStrings.pref_light_theme,
             "system" to KeysStrings.pref_follow_system_theme
         ),
