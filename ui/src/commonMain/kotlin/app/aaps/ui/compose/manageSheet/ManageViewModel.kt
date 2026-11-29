@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.aaps.core.data.model.EB
 import app.aaps.core.data.model.RM
 import app.aaps.core.data.model.TB
+import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.data.ui.ConfirmationLine
 import app.aaps.core.interfaces.aps.Loop
@@ -28,6 +29,8 @@ import app.aaps.core.interfaces.rx.events.EventCustomActionsChanged
 import app.aaps.core.interfaces.rx.events.EventInitializationChanged
 import app.aaps.core.interfaces.rx.events.EventShowDialog
 import app.aaps.core.interfaces.sync.NsClient
+import app.aaps.core.interfaces.sync.Tidepool
+import app.aaps.core.interfaces.sync.Wear
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.Preferences
@@ -181,6 +184,11 @@ class ManageViewModel(
             // Custom actions
             val customActions = pump.getCustomActions()?.filter { it.isEnabled } ?: emptyList()
 
+            // General gate: PUMP declares its own visibility (!isClient → full + pumpcontrol, not aapsclient).
+            val showPump = ElementType.PUMP.isAvailable(visibilityContext)
+            val currentPumpPlugin = activePlugin.activePumpInternal as PluginBase
+            val activePlugins = collectActivePlugins(showPump, currentPumpPlugin)
+
             _uiState.update { state ->
                 state.copy(
                     showTempTarget = true,
@@ -194,16 +202,41 @@ class ManageViewModel(
                     showAuthorizedClients = preferences.get(BooleanKey.NsClient3UseWs) && !config.AAPSCLIENT,
                     showPairWithMaster = config.AAPSCLIENT && preferences.get(BooleanKey.NsClient3UseWs),
                     showMutatingActions = !config.AAPSCLIENT || nsClient.masterOrPairedClientFlow.value,
-                    // General gate: PUMP declares its own visibility (!isClient → full + pumpcontrol, not aapsclient).
-                    showPump = ElementType.PUMP.isAvailable(visibilityContext),
+                    showPump = showPump,
                     cancelTempBasalText = cancelTempBasalText,
                     cancelExtendedBolusText = cancelExtendedBolusText,
                     isPatchPump = pumpDescription.isPatchPump,
-                    pumpPlugin = activePlugin.activePumpInternal as PluginBase,
+                    pumpPlugin = currentPumpPlugin,
+                    activePlugins = activePlugins,
                     customActions = customActions
                 )
             }
         }
+    }
+
+    /**
+     * Collects active plugins for the Manage sheet's Plugins section:
+     * - Pump (when allowed by [ElementType.PUMP] visibility — hidden on client flavor)
+     * - Active CGM ([PluginType.BGSOURCE])
+     * - Active APS ([PluginType.APS])
+     * - Active allowlisted Sync plugins only ([NsClient], [Tidepool], [Wear])
+     */
+    private fun collectActivePlugins(showPump: Boolean, pumpPlugin: PluginBase): List<ManagePluginItem> = buildList {
+        if (showPump) {
+            add(ManagePluginItem(pumpPlugin, PluginType.PUMP))
+        }
+        activePlugin.getSpecificPluginsList(PluginType.BGSOURCE)
+            .filter { it.isEnabled(PluginType.BGSOURCE) && it.hasComposeContent() && it.showInList() }
+            .forEach { add(ManagePluginItem(it, PluginType.BGSOURCE)) }
+        activePlugin.getSpecificPluginsList(PluginType.APS)
+            .filter { it.isEnabled(PluginType.APS) && it.hasComposeContent() && it.showInList() }
+            .forEach { add(ManagePluginItem(it, PluginType.APS)) }
+        activePlugin.getSpecificPluginsList(PluginType.SYNC)
+            .filter {
+                it.isEnabled(PluginType.SYNC) && it.hasComposeContent() && it.showInList() &&
+                    (it is NsClient || it is Tidepool || it is Wear)
+            }
+            .forEach { add(ManagePluginItem(it, PluginType.SYNC)) }
     }
 
     // Action handlers — cancel goes through the MASTER (batchExecutor): the master validates its pump, authors the

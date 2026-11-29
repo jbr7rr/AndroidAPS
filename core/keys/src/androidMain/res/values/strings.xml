@@ -17,6 +17,8 @@
     <string name="pref_title_show_calibration_button">Show calibration button</string>
     <string name="pref_summary_show_calibration_button">Sends a calibration to xDrip+ (ensure \'Accept Calibrations\' is enabled in xDrip+ under Inter-App settings).</string>
     <string name="pref_title_show_notes_in_dialogs">Show notes in dialogs</string>
+    <string name="pref_title_overview_show_quick_launch">Show Quick Launch bar</string>
+    <string name="pref_summary_overview_show_quick_launch">Display the floating quick-launch toolbar on the overview screen</string>
     <string name="pref_title_use_bolus_advisor">Use bolus advisor</string>
     <string name="pref_summary_use_bolus_advisor">Enable bolus advisor which assists with bolus calculations during higher glycemias.</string>
     <string name="pref_title_use_bolus_reminder">Use bolus reminder</string>

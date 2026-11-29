@@ -104,9 +104,9 @@ import kotlin.math.abs
  * Scroll/Zoom states are pre-allocated (up to [GraphConfig.MAX_SECONDARY_GRAPHS])
  * to avoid dynamic composable state issues with Vico's remember-based states.
  */
-/** Fixed graph layout used in simple mode: BG (no overlays), IOB, COB */
+/** Fixed graph layout used in simple mode: BG (basal/SMB on BG, no activity/predictions), IOB, COB */
 private val SIMPLE_MODE_CONFIG = GraphConfig(
-    bgOverlays = emptyList(),
+    bgOverlays = listOf(SeriesType.INSULIN_DELIVERY),
     secondaryGraphs = listOf(SecondaryGraph(listOf(SeriesType.IOB)), SecondaryGraph(listOf(SeriesType.COB)))
 )
 
@@ -220,7 +220,7 @@ private val PREDICTION_SPOKEN_ORDER = listOf(
 )
 
 /** Series types available as BG graph overlays */
-private val BG_OVERLAY_SERIES = listOf(SeriesType.ACTIVITY, SeriesType.PREDICTIONS)
+private val BG_OVERLAY_SERIES = listOf(SeriesType.INSULIN_DELIVERY, SeriesType.ACTIVITY, SeriesType.PREDICTIONS)
 
 /** Series types available for user-configurable secondary graphs (the BG-only predictions excluded) */
 internal val CONFIGURABLE_SERIES = SeriesType.entries.filter { it != SeriesType.PREDICTIONS }
@@ -239,6 +239,8 @@ fun GraphsSection(
      */
     iobText: String? = null,
     cobText: String? = null,
+    /** Whether the floating Quick Launch toolbar is shown; reduces bottom clearance when hidden. */
+    hasQuickLaunchToolbar: Boolean = true,
     /** Height of the bars drawn over the end of this section (the overview's preview mode), added to the space at its end. */
     overlaidBarsHeight: Dp = 0.dp
 ) {
@@ -785,7 +787,7 @@ fun GraphsSection(
             )
         }
         // Spacer so the last graph / Add button isn't covered by QuickLaunch toolbar
-        Spacer(Modifier.height(48.dp + overlaidBarsHeight))
+        Spacer(Modifier.height((if (hasQuickLaunchToolbar) 48.dp else 8.dp) + overlaidBarsHeight))
     }
 }
 
@@ -829,34 +831,36 @@ private fun seriesListLabel(seriesList: List<SeriesType>): String {
 
 /** String resource ID for the short name of a series type */
 private fun seriesShortNameId(type: SeriesType): TextRef = when (type) {
-    SeriesType.IOB             -> CoreUiStrings.iob
-    SeriesType.ABS_IOB         -> CoreUiStrings.abs_insulin_shortname
-    SeriesType.COB             -> CoreUiStrings.cob
-    SeriesType.BGI             -> CoreUiStrings.bgi_shortname
-    SeriesType.DEVIATIONS      -> CoreUiStrings.deviation_shortname
-    SeriesType.SENSITIVITY     -> CoreUiStrings.sensitivity_shortname
-    SeriesType.VAR_SENSITIVITY -> CoreUiStrings.variable_sensitivity_shortname
-    SeriesType.DEV_SLOPE       -> CoreUiStrings.devslope_shortname
-    SeriesType.HEART_RATE      -> CoreUiStrings.heartRate_shortname
-    SeriesType.STEPS           -> CoreUiStrings.steps_shortname
-    SeriesType.ACTIVITY        -> CoreUiStrings.activity_shortname
-    SeriesType.PREDICTIONS     -> CoreUiStrings.predictions_shortname
+    SeriesType.IOB              -> CoreUiStrings.iob
+    SeriesType.ABS_IOB          -> CoreUiStrings.abs_insulin_shortname
+    SeriesType.COB              -> CoreUiStrings.cob
+    SeriesType.BGI              -> CoreUiStrings.bgi_shortname
+    SeriesType.DEVIATIONS       -> CoreUiStrings.deviation_shortname
+    SeriesType.SENSITIVITY      -> CoreUiStrings.sensitivity_shortname
+    SeriesType.VAR_SENSITIVITY  -> CoreUiStrings.variable_sensitivity_shortname
+    SeriesType.DEV_SLOPE        -> CoreUiStrings.devslope_shortname
+    SeriesType.HEART_RATE       -> CoreUiStrings.heartRate_shortname
+    SeriesType.STEPS            -> CoreUiStrings.steps_shortname
+    SeriesType.ACTIVITY         -> CoreUiStrings.activity_shortname
+    SeriesType.INSULIN_DELIVERY -> CoreUiStrings.insulin_delivery_shortname
+    SeriesType.PREDICTIONS      -> CoreUiStrings.predictions_shortname
 }
 
 /** String resource ID for the full name of a series type, for the graph settings where there is room (#5336) */
 private fun seriesNameId(type: SeriesType): TextRef = when (type) {
-    SeriesType.IOB             -> CoreUiStrings.graph_series_iob
-    SeriesType.ABS_IOB         -> CoreUiStrings.graph_series_abs_insulin
-    SeriesType.COB             -> CoreUiStrings.graph_series_cob
-    SeriesType.BGI             -> CoreUiStrings.graph_series_bgi
-    SeriesType.DEVIATIONS      -> CoreUiStrings.graph_series_deviations
-    SeriesType.SENSITIVITY     -> CoreUiStrings.graph_series_sensitivity
-    SeriesType.VAR_SENSITIVITY -> CoreUiStrings.graph_series_variable_sens
-    SeriesType.DEV_SLOPE       -> CoreUiStrings.graph_series_deviation_slope
-    SeriesType.HEART_RATE      -> CoreUiStrings.graph_series_heart_rate
-    SeriesType.STEPS           -> CoreUiStrings.graph_series_steps
-    SeriesType.ACTIVITY        -> CoreUiStrings.graph_series_activity
-    SeriesType.PREDICTIONS     -> CoreUiStrings.graph_series_predictions
+    SeriesType.IOB              -> CoreUiStrings.graph_series_iob
+    SeriesType.ABS_IOB          -> CoreUiStrings.graph_series_abs_insulin
+    SeriesType.COB              -> CoreUiStrings.graph_series_cob
+    SeriesType.BGI              -> CoreUiStrings.graph_series_bgi
+    SeriesType.DEVIATIONS       -> CoreUiStrings.graph_series_deviations
+    SeriesType.SENSITIVITY      -> CoreUiStrings.graph_series_sensitivity
+    SeriesType.VAR_SENSITIVITY  -> CoreUiStrings.graph_series_variable_sens
+    SeriesType.DEV_SLOPE        -> CoreUiStrings.graph_series_deviation_slope
+    SeriesType.HEART_RATE       -> CoreUiStrings.graph_series_heart_rate
+    SeriesType.STEPS            -> CoreUiStrings.graph_series_steps
+    SeriesType.ACTIVITY         -> CoreUiStrings.graph_series_activity
+    SeriesType.INSULIN_DELIVERY -> CoreUiStrings.graph_series_insulin_delivery
+    SeriesType.PREDICTIONS      -> CoreUiStrings.graph_series_predictions
 }
 
 // =========================================================================

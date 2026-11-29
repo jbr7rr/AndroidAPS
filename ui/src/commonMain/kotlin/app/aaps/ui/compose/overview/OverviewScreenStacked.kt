@@ -78,6 +78,7 @@ fun OverviewScreenStacked(
     formatDuration: (Long) -> String = { ms -> "${(ms / 60000L).toInt()}m" },
     /** The "time to eat" bar, under the scene bar. */
     eatReminderBanner: @Composable () -> Unit = {},
+    hasQuickLaunchToolbar: Boolean = true,
     /** Height of the bars drawn over the content in preview mode (a short window, e.g. split screen); added to the end space. */
     overlaidBarsHeight: Dp = 0.dp,
     /** Progress of the IOB / graph calculation, 100 when done. Shown as a thin ring inside the BG ring. */
@@ -114,6 +115,7 @@ fun OverviewScreenStacked(
         val graphs: @Composable () -> Unit = {
             GraphsSection(
                 graphViewModel = graphViewModel, isSimpleMode = isSimpleMode, iobText = iobUiState.text, cobText = cobUiState.spokenText(),
+                hasQuickLaunchToolbar = hasQuickLaunchToolbar,
                 overlaidBarsHeight = overlaidBarsHeight
             )
         }

@@ -91,6 +91,8 @@ fun OverviewScreen(
     eatReminderBanner: @Composable () -> Unit = {},
     paddingValues: PaddingValues,
     fabBottomOffset: Dp = 0.dp,
+    /** Whether the floating Quick Launch toolbar is shown; reduces dead bottom scroll whitespace when hidden. */
+    hasQuickLaunchToolbar: Boolean = true,
     /**
      * Height of the bars drawn over the content instead of beside it (preview mode). The columns add it to the
      * space at their end, so their last row can be scrolled clear of the bars and the toolbar while these show.
@@ -200,6 +202,7 @@ fun OverviewScreen(
                     commandsAllowed = commandsAllowed,
                     formatDuration = formatDuration,
                     eatReminderBanner = eatReminderBanner,
+                    hasQuickLaunchToolbar = hasQuickLaunchToolbar,
                     overlaidBarsHeight = overlaidBarsHeight,
                     calcProgress = calcProgress,
                     onCompactMenuClick = onCompactMenuClick
@@ -242,6 +245,7 @@ fun OverviewScreen(
                     commandsAllowed = commandsAllowed,
                     formatDuration = formatDuration,
                     eatReminderBanner = eatReminderBanner,
+                    hasQuickLaunchToolbar = hasQuickLaunchToolbar,
                     overlaidBarsHeight = overlaidBarsHeight,
                     calcProgress = calcProgress,
                     onCompactMenuClick = onCompactMenuClick
@@ -284,6 +288,7 @@ fun OverviewScreen(
                     commandsAllowed = commandsAllowed,
                     formatDuration = formatDuration,
                     eatReminderBanner = eatReminderBanner,
+                    hasQuickLaunchToolbar = hasQuickLaunchToolbar,
                     overlaidBarsHeight = overlaidBarsHeight,
                     calcProgress = calcProgress,
                     onCompactMenuClick = onCompactMenuClick

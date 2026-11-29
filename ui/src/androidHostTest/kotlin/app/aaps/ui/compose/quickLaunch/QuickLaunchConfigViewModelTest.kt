@@ -4,6 +4,7 @@ import app.aaps.core.interfaces.automation.Automation
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileRepository
 import app.aaps.core.interfaces.scenes.SceneStore
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.VisibilityContext
 import app.aaps.core.objects.wizard.QuickWizard
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mock
 import org.mockito.MockitoAnnotations
+import org.mockito.kotlin.verify
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class QuickLaunchConfigViewModelTest {
@@ -50,8 +52,17 @@ internal class QuickLaunchConfigViewModelTest {
     @Test
     fun `default uiState has empty selected and available items`() {
         val state = sut.uiState.value
+        assertThat(state.showQuickLaunchBar).isTrue()
         assertThat(state.selectedItems).isEmpty()
         assertThat(state.availableStaticItems).isEmpty()
         assertThat(state.availablePluginGroups).isEmpty()
+    }
+
+    @Test
+    fun `setShowQuickLaunchBar writes preference and updates state`() {
+        sut.setShowQuickLaunchBar(false)
+
+        verify(preferences).put(BooleanKey.OverviewShowQuickLaunch, false)
+        assertThat(sut.uiState.value.showQuickLaunchBar).isFalse()
     }
 }

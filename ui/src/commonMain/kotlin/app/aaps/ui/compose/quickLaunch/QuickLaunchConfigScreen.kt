@@ -1,6 +1,7 @@
 package app.aaps.ui.compose.quickLaunch
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,12 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aaps.core.data.configuration.Constants
 import app.aaps.core.interfaces.navigation.ElementCategory
+import app.aaps.core.keys.KeysStrings
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.NumberInputRow
@@ -58,6 +62,9 @@ import app.aaps.ui.UiStrings
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+
+/** Number of LazyColumn items preceding the selected-actions list (toggle, divider, section header). */
+private const val SELECTED_ITEMS_OFFSET = 3
 
 @Composable
 fun QuickLauchConfigScreen(
@@ -86,14 +93,13 @@ fun QuickLauchConfigScreen(
 
     val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        viewModel.moveItem(from.index - 1, to.index - 1) // -1 to account for the header item
+        viewModel.moveItem(from.index - SELECTED_ITEMS_OFFSET, to.index - SELECTED_ITEMS_OFFSET)
     }
     val coroutineScope = rememberCoroutineScope()
     var previousSelectedCount by remember { mutableIntStateOf(state.selectedItems.size) }
     LaunchedEffect(state.selectedItems.size) {
-        if (state.selectedItems.size > previousSelectedCount) {
-            // Scroll to the last selected item (index 0 = header, so last item = size)
-            coroutineScope.launch { lazyListState.animateScrollToItem(state.selectedItems.size) }
+        if (state.selectedItems.size > previousSelectedCount && state.selectedItems.isNotEmpty()) {
+            coroutineScope.launch { lazyListState.animateScrollToItem(SELECTED_ITEMS_OFFSET + state.selectedItems.lastIndex) }
         }
         previousSelectedCount = state.selectedItems.size
     }
@@ -120,6 +126,28 @@ fun QuickLauchConfigScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            // ── Show / hide Quick Launch bar toggle (index 0, divider at 1, selected header at 2) ──
+            item(key = "toggle_show_bar") {
+                ListItem(
+                    headlineContent = { Text(stringResource(KeysStrings.pref_title_overview_show_quick_launch)) },
+                    supportingContent = { Text(stringResource(KeysStrings.pref_summary_overview_show_quick_launch)) },
+                    trailingContent = {
+                        Switch(
+                            checked = state.showQuickLaunchBar,
+                            onCheckedChange = null
+                        )
+                    },
+                    modifier = Modifier.toggleable(
+                        value = state.showQuickLaunchBar,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setShowQuickLaunchBar
+                    )
+                )
+            }
+            item(key = "divider_show_bar") {
+                HorizontalDivider()
+            }
+
             // ── Selected actions ──
             item(key = "header_selected") {
                 SectionHeader(stringResource(UiStrings.quick_launch_selected_actions))

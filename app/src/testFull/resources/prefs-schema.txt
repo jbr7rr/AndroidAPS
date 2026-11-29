@@ -389,6 +389,7 @@ openhumans_expires_at|OhLongKey|true
 openhumans_project_member_id|OhStringKey|true
 openhumans_refresh_token|OhStringKey|true
 openhumans_upload_offset|OhLongKey|false
+overview_show_quick_launch|BooleanKey|true
 patch_expiration|MedtrumBooleanKey|true
 patch_id|MedtrumLongNonKey|true
 patch_primed_flag|MedtrumBooleanNonKey|true

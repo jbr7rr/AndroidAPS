@@ -13,11 +13,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aaps.core.data.configuration.Constants
+import app.aaps.core.data.ui.MarkerTier
 import app.aaps.core.graph.vico.AdaptiveStep
 import app.aaps.core.graph.vico.Square
 import app.aaps.core.interfaces.overview.graph.DeviationType
@@ -45,10 +47,12 @@ import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
 import com.patrykandpatrick.vico.compose.common.Fill
 import com.patrykandpatrick.vico.compose.common.Position
 import com.patrykandpatrick.vico.compose.common.component.LineComponent
+import com.patrykandpatrick.vico.compose.common.component.ShapeComponent
 import com.patrykandpatrick.vico.compose.common.component.TextComponent
 import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
 import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /**
  * CartesianChartModelProducer.update() skips notifying receivers (and thus skips recomputing axis
@@ -135,10 +139,14 @@ fun SecondaryGraphCompose(
 
     val hasIob = SeriesType.IOB in seriesTypes
     val hasCob = SeriesType.COB in seriesTypes
+    val hasInsulinDelivery = SeriesType.INSULIN_DELIVERY in seriesTypes
+    val isSoloInsulinDelivery = sides.left == listOf(SeriesType.INSULIN_DELIVERY) && sides.right.isEmpty()
+    val hasPairedBasal = sides.right == listOf(SeriesType.INSULIN_DELIVERY)
 
     val iobData = if (hasIob) viewModel.iobGraphFlow.collectAsStateWithLifecycle().value else null
     val cobData = if (hasCob) viewModel.cobGraphFlow.collectAsStateWithLifecycle().value else null
-    val treatmentData = if (hasIob) viewModel.treatmentGraphFlow.collectAsStateWithLifecycle().value else null
+    val basalData = if (hasInsulinDelivery) viewModel.basalGraphFlow.collectAsStateWithLifecycle().value else null
+    val treatmentData = if (hasIob || hasInsulinDelivery) viewModel.treatmentGraphFlow.collectAsStateWithLifecycle().value else null
     val absIobData = if (SeriesType.ABS_IOB in seriesTypes) viewModel.absIobGraphFlow.collectAsStateWithLifecycle().value else null
     val bgiData = if (SeriesType.BGI in seriesTypes) viewModel.bgiGraphFlow.collectAsStateWithLifecycle().value else null
     val deviationsData = if (SeriesType.DEVIATIONS in seriesTypes) viewModel.deviationsGraphFlow.collectAsStateWithLifecycle().value else null
@@ -254,29 +262,57 @@ fun SecondaryGraphCompose(
         processPoints(cobData.cob, minTimestamp, minX, maxX)
     }
 
+    // Insulin delivery (upside-down TBR/basal hanging from y = 0 + top-anchored SMB triangles)
+    val rawBasalProfile = remember(basalData, stableTimeRange) {
+        if (!hasRealTimeRange || basalData == null) return@remember emptyList()
+        processStepPoints(basalData.profileBasal, minTimestamp, minX, maxX)
+    }
+    val rawBasalActual = remember(basalData, stableTimeRange) {
+        if (!hasRealTimeRange || basalData == null) return@remember emptyList()
+        processStepPoints(basalData.actualBasal, minTimestamp, minX, maxX)
+    }
+    val negatedBasalProfile = remember(rawBasalProfile) { rawBasalProfile.map { (x, y) -> x to -y } }
+    val negatedBasalActual = remember(rawBasalActual) { rawBasalActual.map { (x, y) -> x to -y } }
+    val processedSmbs = remember(hasInsulinDelivery, lastTreatmentData.value, stableTimeRange) {
+        if (!hasRealTimeRange || !hasInsulinDelivery) return@remember emptyList()
+        smbMarkersAt(lastTreatmentData.value.boluses, minTimestamp, minX, maxX, y = 0.0)
+    }
+
     // What each series draws: its line and its markers, the same on either axis
     val seriesSpecs = remember(
-        seriesTypes, processedDeviationLines, processedSteps, processedIob, processedExtBoluses, processedCob, processedSimpleSeries, processedDevSlopeMin
+        seriesTypes, processedDeviationLines, processedSteps, processedIob, processedExtBoluses, processedCob,
+        negatedBasalActual, negatedBasalProfile, processedSmbs, processedSimpleSeries, processedDevSlopeMin
     ) {
         seriesTypes.associateWith { type ->
             buildList {
                 when (type) {
-                    SeriesType.DEVIATIONS -> processedDeviationLines?.series?.forEach { (deviationType, yValues) ->
+                    SeriesType.DEVIATIONS       -> processedDeviationLines?.series?.forEach { (deviationType, yValues) ->
                         add(SeriesSpec(processedDeviationLines.allX, yValues, SeriesSlot.DeviationLine(deviationType)))
                     }
 
-                    SeriesType.STEPS      -> addPoints(processedSteps, SeriesSlot.StepsColumns)
+                    SeriesType.STEPS            -> addPoints(processedSteps, SeriesSlot.StepsColumns)
 
-                    SeriesType.IOB        -> {
+                    SeriesType.IOB              -> {
                         addPoints(processedIob, SeriesSlot.IobLine)
                         processedExtBoluses.forEach { (start, end, amount) ->
                             add(SeriesSpec(listOf(start, end), listOf(amount, amount), SeriesSlot.ExtBolus))
                         }
                     }
 
-                    SeriesType.COB        -> addPoints(processedCob, SeriesSlot.CobLine)
+                    SeriesType.COB              -> addPoints(processedCob, SeriesSlot.CobLine)
 
-                    else                  -> {
+                    SeriesType.INSULIN_DELIVERY -> {
+                        if (negatedBasalActual.size >= 2) addPoints(negatedBasalActual, SeriesSlot.BasalActual)
+                        if (negatedBasalProfile.size >= 2) addPoints(negatedBasalProfile, SeriesSlot.BasalProfile)
+                        for (tier in MarkerTier.entries) {
+                            val tierSmbs = processedSmbs.filter { it.tier == tier }
+                            if (tierSmbs.isNotEmpty()) {
+                                add(SeriesSpec(tierSmbs.map { it.x }, tierSmbs.map { it.y }, SeriesSlot.SmbMarker(tier)))
+                            }
+                        }
+                    }
+
+                    else                        -> {
                         processedSimpleSeries.filter { it.first == type }.forEach { (_, points) -> addPoints(points, SeriesSlot.SimpleLine(type)) }
                         if (type == SeriesType.DEV_SLOPE) addPoints(processedDevSlopeMin, SeriesSlot.DevSlopeMin)
                     }
@@ -313,16 +349,33 @@ fun SecondaryGraphCompose(
     val visibleMinX = visibleRange?.first
     val visibleMaxX = visibleRange?.second
 
-    // Each axis by the rule of its series, from what the visible window shows. Every series counts,
-    // markers too: an axis sized without the markers drawn on it cuts them off.
-    val leftRange = remember(sides, leftSpecs, visibleMinX, visibleMaxX) {
-        sides.left.firstOrNull()?.let { axisRange(axisRuleOf(it), windowedValues(leftSpecs, visibleMinX, visibleMaxX)) }
-    }
-    val rightRange = remember(sides, rightSpecs, visibleMinX, visibleMaxX) {
-        sides.right.firstOrNull()?.let { axisRange(axisRuleOf(it), windowedValues(rightSpecs, visibleMinX, visibleMaxX)) }
+    // Windowed max basal rate in U/h for solo or paired INSULIN_DELIVERY. Uses stepValueAt so
+    // constant segments spanning the entire visible window are never dropped.
+    val windowedBasalMax = remember(hasInsulinDelivery, basalData, rawBasalProfile, rawBasalActual, visibleMinX, visibleMaxX) {
+        if (!hasInsulinDelivery || basalData == null) return@remember 0.0
+        basalWindowMax(
+            profile = rawBasalProfile,
+            actual = rawBasalActual,
+            visibleMinX = visibleMinX,
+            visibleMaxX = visibleMaxX,
+            maxBasal = basalData.maxBasal
+        )
     }
 
-    val axes = remember(leftRange, rightRange) { graphAxes(leftRange, rightRange) }
+    // Each axis by the rule of its series, from what the visible window shows. Every series counts,
+    // markers too: an axis sized without the markers drawn on it cuts them off.
+    val leftRange = remember(sides, leftSpecs, isSoloInsulinDelivery, windowedBasalMax, visibleMinX, visibleMaxX) {
+        if (isSoloInsulinDelivery) insulinDeliveryAxisRange(windowedBasalMax)
+        else sides.left.firstOrNull()?.let { axisRange(axisRuleOf(it), windowedValues(leftSpecs, visibleMinX, visibleMaxX)) }
+    }
+    val rightRange = remember(sides, rightSpecs, hasPairedBasal, visibleMinX, visibleMaxX) {
+        if (hasPairedBasal) null
+        else sides.right.firstOrNull()?.let { axisRange(axisRuleOf(it), windowedValues(rightSpecs, visibleMinX, visibleMaxX)) }
+    }
+
+    val axes = remember(leftRange, rightRange, hasPairedBasal) { graphAxes(leftRange, rightRange, basalBand = hasPairedBasal) }
+    val leftBounds = if (isSoloInsulinDelivery && leftRange == null) EMPTY_BASAL_AXIS else axes.left
+    val rightBounds = if (hasPairedBasal) pairedBasalAxisBounds(windowedBasalMax) else (axes.right ?: EMPTY_AXIS)
     val hasRightAxis = sides.right.isNotEmpty()
     // Columns are drawn first, so the line of the other axis stays on top of them
     val rightFirst = sides.right.any { it in COLUMN_SERIES }
@@ -334,6 +387,7 @@ fun SecondaryGraphCompose(
     val seriesColors = rememberSeriesColors()
     val iobLineStyle = rememberIobLineStyles()
     val cobLine = rememberCobLine()
+    val insulinDeliveryStyles = rememberInsulinDeliveryLineStyles()
     val normalizerLine = remember { createNormalizerLine() }
 
     // The normalizer comes first, here and in the model below. Vico pairs lines and series by index,
@@ -341,11 +395,11 @@ fun SecondaryGraphCompose(
     // new model is built. With the normalizer at index 0 it is still paired with itself then, so the
     // point spacing stays the same as in the other graphs. When it came last, the spacing shrank for
     // that moment, Vico cut the scroll down to the new end, and the graph stayed shifted sideways.
-    val leftLines = remember(leftSpecs, seriesColors, iobLineStyle, cobLine, normalizerLine) {
-        listOf(normalizerLine) + leftSpecs.map { lineFor(it.slot, seriesColors, iobLineStyle, cobLine) }
+    val leftLines = remember(leftSpecs, seriesColors, iobLineStyle, cobLine, insulinDeliveryStyles, normalizerLine) {
+        listOf(normalizerLine) + leftSpecs.map { lineFor(it.slot, seriesColors, iobLineStyle, cobLine, insulinDeliveryStyles) }
     }
-    val rightLines = remember(rightSpecs, seriesColors, iobLineStyle, cobLine, normalizerLine) {
-        listOf(normalizerLine) + rightSpecs.map { lineFor(it.slot, seriesColors, iobLineStyle, cobLine) }
+    val rightLines = remember(rightSpecs, seriesColors, iobLineStyle, cobLine, insulinDeliveryStyles, normalizerLine) {
+        listOf(normalizerLine) + rightSpecs.map { lineFor(it.slot, seriesColors, iobLineStyle, cobLine, insulinDeliveryStyles) }
     }
 
     // =========================================================================
@@ -362,12 +416,11 @@ fun SecondaryGraphCompose(
         listOfNotNull(nowLine, visibleRangeReporter, clockChanges, inspectLine)
     }
 
-    val leftRangeProvider = remember(maxX, axes.left) {
-        CartesianLayerRangeProvider.fixed(minX = 0.0, maxX = maxX, minY = axes.left.min, maxY = axes.left.max)
+    val leftRangeProvider = remember(maxX, leftBounds) {
+        CartesianLayerRangeProvider.fixed(minX = 0.0, maxX = maxX, minY = leftBounds.min, maxY = leftBounds.max)
     }
-    val rightRangeProvider = remember(maxX, axes.right) {
-        val right = axes.right ?: EMPTY_AXIS
-        CartesianLayerRangeProvider.fixed(minX = 0.0, maxX = maxX, minY = right.min, maxY = right.max)
+    val rightRangeProvider = remember(maxX, rightBounds) {
+        CartesianLayerRangeProvider.fixed(minX = 0.0, maxX = maxX, minY = rightBounds.min, maxY = rightBounds.max)
     }
     // Build chart layers
     val leftLayer = rememberLineCartesianLayer(
@@ -430,18 +483,36 @@ fun SecondaryGraphCompose(
         }
     }
 
-    val startAxis = VerticalAxis.rememberStart(
-        itemPlacer = startAxisItemPlacer,
-        label = rememberTextComponent(
-            style = TextStyle(color = MaterialTheme.colorScheme.onSurface),
-            minWidth = TextComponent.MinWidth.fixed(30.dp)
-        ),
-        // No axis line and no ticks, as on the BG graph: the labels show the scale, and the default
-        // near-white line made an empty graph a heavy box
-        line = null,
-        tick = null,
-        guideline = rememberGridLine()
+    val decimalFormatter = LocalDecimalFormatter.current
+    val startAxisLabel = rememberTextComponent(
+        style = TextStyle(color = MaterialTheme.colorScheme.onSurface),
+        minWidth = TextComponent.MinWidth.fixed(30.dp)
     )
+    val startAxisGridLine = rememberGridLine()
+    val startAxis = if (isSoloInsulinDelivery) {
+        // Solo insulin delivery plots negated U/h (0 at top, -rate downward); format as positive rates.
+        val absFormatter = remember(decimalFormatter) {
+            CartesianValueFormatter { _, value, _ -> formatBasalAxisLabel(value, decimalFormatter) }
+        }
+        VerticalAxis.rememberStart(
+            valueFormatter = absFormatter,
+            itemPlacer = startAxisItemPlacer,
+            label = startAxisLabel,
+            line = null,
+            tick = null,
+            guideline = startAxisGridLine
+        )
+    } else {
+        VerticalAxis.rememberStart(
+            itemPlacer = startAxisItemPlacer,
+            label = startAxisLabel,
+            // No axis line and no ticks, as on the BG graph: the labels show the scale, and the default
+            // near-white line made an empty graph a heavy box
+            line = null,
+            tick = null,
+            guideline = startAxisGridLine
+        )
+    }
     // The right axis has its labels inside the plot, in the color of its series, and no line, tick or
     // grid of its own. So it takes no width, and the hour lines stay under those of the BG graph.
     val endAxis = VerticalAxis.rememberEnd(
@@ -492,12 +563,21 @@ fun SecondaryGraphCompose(
 private val COLUMN_SERIES = setOf(SeriesType.DEVIATIONS, SeriesType.STEPS)
 
 /** The line style of one series. */
-private fun lineFor(slot: SeriesSlot, colors: SeriesColors, iobStyles: IobLineStyles, cobLine: LineCartesianLayer.Line): LineCartesianLayer.Line = when (slot) {
+private fun lineFor(
+    slot: SeriesSlot,
+    colors: SeriesColors,
+    iobStyles: IobLineStyles,
+    cobLine: LineCartesianLayer.Line,
+    insulinDeliveryStyles: InsulinDeliveryLineStyles
+): LineCartesianLayer.Line = when (slot) {
     is SeriesSlot.DeviationLine -> createColumnLine(deviationColor(slot.type))
     SeriesSlot.StepsColumns     -> createColumnLine(colors.steps)
     SeriesSlot.IobLine          -> iobStyles.iobLine
     SeriesSlot.ExtBolus         -> iobStyles.extBolusLine
     SeriesSlot.CobLine          -> cobLine
+    SeriesSlot.BasalActual      -> insulinDeliveryStyles.actualBasalLine
+    SeriesSlot.BasalProfile     -> insulinDeliveryStyles.profileBasalLine
+    is SeriesSlot.SmbMarker     -> insulinDeliveryStyles.smbLines.getValue(slot.tier)
     SeriesSlot.DevSlopeMin      -> createDevSlopeMinLine()
     is SeriesSlot.SimpleLine    -> createSeriesLine(slot.type, colors)
 }
@@ -520,6 +600,9 @@ internal sealed class SeriesSlot {
     data object IobLine : SeriesSlot()
     data object ExtBolus : SeriesSlot()
     data object CobLine : SeriesSlot()
+    data object BasalActual : SeriesSlot()
+    data object BasalProfile : SeriesSlot()
+    data class SmbMarker(val tier: MarkerTier) : SeriesSlot()
     data class SimpleLine(val type: SeriesType) : SeriesSlot()
     data object DevSlopeMin : SeriesSlot()
 }
@@ -611,22 +694,24 @@ data class SeriesColors(
     val devSlope: Color,
     val heartRate: Color,
     val steps: Color,
-    val activity: Color
+    val activity: Color,
+    val insulinDelivery: Color
 ) {
 
     fun colorFor(type: SeriesType): Color = when (type) {
-        SeriesType.IOB             -> iob
-        SeriesType.ABS_IOB         -> absIob
-        SeriesType.COB             -> cob
-        SeriesType.BGI             -> bgi
-        SeriesType.DEVIATIONS      -> deviations
-        SeriesType.SENSITIVITY     -> sensitivity
-        SeriesType.VAR_SENSITIVITY -> varSensitivity
-        SeriesType.DEV_SLOPE       -> devSlope
-        SeriesType.HEART_RATE      -> heartRate
-        SeriesType.STEPS           -> steps
-        SeriesType.ACTIVITY        -> activity
-        SeriesType.PREDICTIONS     -> activity // unused — PREDICTIONS is a BG overlay flag, not a secondary series
+        SeriesType.IOB              -> iob
+        SeriesType.ABS_IOB          -> absIob
+        SeriesType.COB              -> cob
+        SeriesType.BGI              -> bgi
+        SeriesType.DEVIATIONS       -> deviations
+        SeriesType.SENSITIVITY      -> sensitivity
+        SeriesType.VAR_SENSITIVITY  -> varSensitivity
+        SeriesType.DEV_SLOPE        -> devSlope
+        SeriesType.HEART_RATE       -> heartRate
+        SeriesType.STEPS            -> steps
+        SeriesType.ACTIVITY         -> activity
+        SeriesType.INSULIN_DELIVERY -> insulinDelivery
+        SeriesType.PREDICTIONS      -> activity // unused — PREDICTIONS is a BG overlay flag, not a secondary series
     }
 }
 
@@ -634,8 +719,9 @@ data class SeriesColors(
 fun rememberSeriesColors(): SeriesColors {
     val iobColor = AapsTheme.generalColors.iobPrediction
     val cobColor = AapsTheme.generalColors.cobPrediction
+    val insulinColor = AapsTheme.elementColors.insulin
     val onSurface = MaterialTheme.colorScheme.onSurface
-    return remember(iobColor, cobColor, onSurface) {
+    return remember(iobColor, cobColor, insulinColor, onSurface) {
         SeriesColors(
             iob = iobColor,                         // #1e88e5 blue (matches @color/iob)
             absIob = iobColor,                      // same blue as IOB
@@ -647,7 +733,8 @@ fun rememberSeriesColors(): SeriesColors {
             devSlope = Color(0xFFFFFF00),            // yellow (matches @color/devSlopePos)
             heartRate = Color(0xFFFFFF66),           // pale yellow (matches @color/heartRate #FFFFFF66)
             steps = Color(0xFF66FFB8),              // mint green (matches @color/steps)
-            activity = Color(0xFFD3F166)            // lime green (matches @color/activity)
+            activity = Color(0xFFD3F166),           // lime green (matches @color/activity)
+            insulinDelivery = insulinColor          // same insulin color as BG basal/SMB
         )
     }
 }
@@ -754,6 +841,55 @@ fun rememberIobLineStyles(): IobLineStyles {
 }
 
 // =========================================================================
+// Insulin delivery line styles (upside-down TBR/basal + top-anchored SMBs)
+// =========================================================================
+
+data class InsulinDeliveryLineStyles(
+    val actualBasalLine: LineCartesianLayer.Line,
+    val profileBasalLine: LineCartesianLayer.Line,
+    val smbLines: Map<MarkerTier, LineCartesianLayer.Line>
+)
+
+@Composable
+fun rememberInsulinDeliveryLineStyles(): InsulinDeliveryLineStyles {
+    val insulinColor = AapsTheme.elementColors.insulin
+    val basalColor = insulinColor.copy(alpha = SECOND_TIER_ALPHA)
+    return remember(basalColor) {
+        InsulinDeliveryLineStyles(
+            actualBasalLine = LineCartesianLayer.Line(
+                fill = LineCartesianLayer.LineFill.single(Fill(basalColor)),
+                stroke = LineCartesianLayer.LineStroke.Continuous(thickness = 1.dp),
+                areaFill = LineCartesianLayer.AreaFill.single(Fill(basalColor.copy(alpha = 0.15f))),
+                interpolator = Square
+            ),
+            profileBasalLine = LineCartesianLayer.Line(
+                fill = LineCartesianLayer.LineFill.single(Fill(basalColor)),
+                stroke = LineCartesianLayer.LineStroke.Dashed(
+                    thickness = 1.dp,
+                    cap = StrokeCap.Round,
+                    dashLength = 1.dp,
+                    gapLength = 2.dp
+                ),
+                areaFill = null,
+                interpolator = Square
+            ),
+            smbLines = MarkerTier.entries.associateWith { tier ->
+                LineCartesianLayer.Line(
+                    fill = LineCartesianLayer.LineFill.single(Fill(Color.Transparent)),
+                    areaFill = null,
+                    pointProvider = LineCartesianLayer.PointProvider.single(
+                        LineCartesianLayer.Point(
+                            component = ShapeComponent(fill = Fill(basalColor), shape = InvertedTriangleBelowShape),
+                            size = tier.smbSize
+                        )
+                    )
+                )
+            }
+        )
+    }
+}
+
+// =========================================================================
 // COB line
 // =========================================================================
 
@@ -784,6 +920,17 @@ internal fun formatBolusLabel(value: Double, decimalFormatter: DecimalFormatter)
     if (value == 0.0) return ""
     val formatted = decimalFormatter.to2Decimal(value).trimEnd('0').trimEnd('.').trimEnd(',')
     return if (formatted.startsWith("0.")) formatted.substring(1) else formatted
+}
+
+/** Formats a solo upside-down basal axis value as a non-negative rate: -1.5 -> "1.5", -2.0 -> "2", -0.0 -> "0". */
+internal fun formatBasalAxisLabel(value: Double, decimalFormatter: DecimalFormatter): String {
+    val positive = abs(value).let { if (it == 0.0) 0.0 else it }
+    val formatted = decimalFormatter.to2Decimal(positive)
+    return if ('.' in formatted || ',' in formatted) {
+        formatted.trimEnd('0').trimEnd('.').trimEnd(',').ifEmpty { "0" }
+    } else {
+        formatted
+    }
 }
 
 /** Formats carbs amount: 45.0->"45", 7.5->"7.5", 0.0->"" */
