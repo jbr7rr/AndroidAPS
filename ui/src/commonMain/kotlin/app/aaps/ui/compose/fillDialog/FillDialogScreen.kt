@@ -478,8 +478,7 @@ private fun FillButtonSettingsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState
     ) {
         PreferenceSheetContent(
             settingsDef = settingsDef,
