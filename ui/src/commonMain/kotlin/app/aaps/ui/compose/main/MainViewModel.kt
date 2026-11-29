@@ -187,11 +187,15 @@ class MainViewModel(
      */
     val quickLaunchItems: StateFlow<List<ResolvedQuickLaunchItem>> =
         combine(
-            _quickLaunchItems, masterReachable, combine(masterOrPairedClient, nsClient.clientRole) { paired, role -> paired to role },
+            _quickLaunchItems,
+            preferences.observe(BooleanKey.OverviewShowQuickLaunch),
+            masterReachable,
+            combine(masterOrPairedClient, nsClient.clientRole) { paired, role -> paired to role },
             // Re-check the QuickWizard time window every tick, and at once when an entry is used or edited
             // (its cool-down starts on use).
-            progressTicker, quickWizard.changes
-        ) { items, reachable, _, _, _ ->
+            combine(progressTicker, quickWizard.changes) { tick, change -> tick to change }
+        ) { items, showBar, reachable, _, _ ->
+            if (!showBar) return@combine emptyList()
             items
                 // (1) Hide mode-gated actions and those the client's role cannot use. masterOrPairedClient and the
                 // role are combined in only to re-emit on a change; the predicate reads the current state through

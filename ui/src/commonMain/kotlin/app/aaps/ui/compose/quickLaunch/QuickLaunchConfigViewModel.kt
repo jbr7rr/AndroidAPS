@@ -9,6 +9,7 @@ import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileRepository
 import app.aaps.core.interfaces.scenes.SceneStore
 import app.aaps.core.interfaces.tempTargets.toTTPresets
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.StringNonKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.update
 
 @Immutable
 data class QuickLaunchConfigUiState(
+    val showQuickLaunchBar: Boolean = true,
     val selectedItems: List<ResolvedQuickLaunchItem> = emptyList(),
     val availableStaticItems: List<ResolvedQuickLaunchItem> = emptyList(),
     val availableQuickWizardItems: List<ResolvedQuickLaunchItem> = emptyList(),
@@ -130,8 +132,11 @@ class QuickLaunchConfigViewModel(
         // Available Plugins — enabled with compose content, grouped by PluginType
         val pluginGroups = buildPluginGroups(selectedSet)
 
+        val showQuickLaunchBar = preferences.get(BooleanKey.OverviewShowQuickLaunch)
+
         _uiState.update {
             QuickLaunchConfigUiState(
+                showQuickLaunchBar = showQuickLaunchBar,
                 selectedItems = selectedResolved,
                 availableStaticItems = availableStatic,
                 availableQuickWizardItems = availableQw,
@@ -142,6 +147,11 @@ class QuickLaunchConfigViewModel(
                 availablePluginGroups = pluginGroups
             )
         }
+    }
+
+    fun setShowQuickLaunchBar(show: Boolean) {
+        preferences.put(BooleanKey.OverviewShowQuickLaunch, show)
+        _uiState.update { it.copy(showQuickLaunchBar = show) }
     }
 
     fun addAction(action: QuickLaunchAction) {

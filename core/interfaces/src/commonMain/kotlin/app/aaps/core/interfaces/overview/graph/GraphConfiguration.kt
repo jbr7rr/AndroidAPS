@@ -6,11 +6,11 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * Series types available for all graphs (BG primary and secondary).
  * Each type maps to a data flow in OverviewDataCache.
- * IOB implicitly includes bolus markers, COB implicitly includes carbs markers.
+ * IOB implicitly includes extended boluses; INSULIN_DELIVERY includes TBR/basal and SMB triangles.
  *
  * Not all types are allowed on all graphs — the UI enforces allowed sets per graph type.
- * BG graph: only BASAL, ACTIVITY.
- * Secondary graphs: all types.
+ * BG graph: INSULIN_DELIVERY, ACTIVITY, PREDICTIONS.
+ * Secondary graphs: all types except PREDICTIONS.
  */
 enum class SeriesType {
 
@@ -25,6 +25,7 @@ enum class SeriesType {
     HEART_RATE,
     STEPS,
     ACTIVITY,
+    INSULIN_DELIVERY,
     PREDICTIONS
 }
 
@@ -44,14 +45,14 @@ data class SecondaryGraph(
  * itself, with optional overlays toggled via [bgOverlays]; the treatment belt above it shows the COB
  * failover. Every graph below it is chosen by the user, IOB and COB included, so by default there is none.
  *
- * @param bgOverlays       Overlay toggles for the BG graph ([SeriesType.ACTIVITY], [SeriesType.PREDICTIONS]).
+ * @param bgOverlays       Overlay toggles for the BG graph ([SeriesType.INSULIN_DELIVERY], [SeriesType.ACTIVITY], [SeriesType.PREDICTIONS]).
  * @param secondaryGraphs  Ordered list of user-configurable secondary graph configurations.
  *   Each graph is a List (not Set) to preserve selection order:
  *   - list[0] = left axis (start), list[1] = right axis (end).
  *   Max 2 series per graph. FIFO: adding a 3rd deselects the oldest.
  */
 data class GraphConfig(
-    val bgOverlays: List<SeriesType> = listOf(SeriesType.ACTIVITY, SeriesType.PREDICTIONS),
+    val bgOverlays: List<SeriesType> = listOf(SeriesType.INSULIN_DELIVERY, SeriesType.ACTIVITY, SeriesType.PREDICTIONS),
     val bgHeight: Int = DEFAULT_BG_GRAPH_HEIGHT_DP,
     val secondaryGraphs: List<SecondaryGraph> = emptyList()
 ) {
@@ -70,8 +71,8 @@ data class GraphConfig(
          */
         const val DEFAULT_BG_GRAPH_HEIGHT_DP = 200
 
-        /** Maximum graph height in dp (2.5x default) */
-        const val MAX_GRAPH_HEIGHT_DP = 250
+        /** Maximum graph height in dp (3x default) */
+        const val MAX_GRAPH_HEIGHT_DP = 300
     }
 }
 

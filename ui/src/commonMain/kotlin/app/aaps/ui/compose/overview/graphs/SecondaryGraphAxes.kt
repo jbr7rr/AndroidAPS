@@ -37,10 +37,20 @@ private val SHARED_UNITS = listOf(
 /** The series of one graph, by axis. A side is empty when it has no series. */
 internal data class GraphSides(val left: List<SeriesType>, val right: List<SeriesType>)
 
-/** The first series on the left axis, the second on the right one, or on the left as well when the two have the same unit. */
+/** Fraction of a paired secondary graph's height reserved from the bottom for the primary series when paired with [SeriesType.INSULIN_DELIVERY]. */
+internal const val PRIMARY_HEIGHT_FRACTION = 0.75
+
+/** Fraction of a paired secondary graph's height occupied from the top by [SeriesType.INSULIN_DELIVERY]. */
+internal const val SECONDARY_BASAL_HEIGHT_FRACTION = 0.5
+
+/** The first series on the left axis, the second on the right one, or on the left as well when the two have the same unit.
+ * When [SeriesType.INSULIN_DELIVERY] is paired with another series, the other series always takes the left axis
+ * and [SeriesType.INSULIN_DELIVERY] takes the right (top-hanging overlay) slot regardless of selection order. */
 internal fun graphSides(types: List<SeriesType>): GraphSides {
     val first = types.firstOrNull() ?: return GraphSides(emptyList(), emptyList())
     val second = types.getOrNull(1) ?: return GraphSides(listOf(first), emptyList())
+    if (first == SeriesType.INSULIN_DELIVERY) return GraphSides(listOf(second), listOf(first))
+    if (second == SeriesType.INSULIN_DELIVERY) return GraphSides(listOf(first), listOf(second))
     val sameUnit = SHARED_UNITS.any { first in it && second in it }
     return if (sameUnit) GraphSides(listOf(first, second), emptyList()) else GraphSides(listOf(first), listOf(second))
 }
@@ -60,6 +70,21 @@ internal data class AxisBounds(val min: Double, val max: Double)
 
 /** The axis of a graph that has no values: a frame, so the grid and the now line still draw. */
 internal val EMPTY_AXIS = AxisBounds(0.0, 1.0)
+
+/** Empty fallback axis for solo [SeriesType.INSULIN_DELIVERY]: keeps y = 0 at the top edge. */
+internal val EMPTY_BASAL_AXIS = AxisBounds(-1.0, 0.0)
+
+/** Axis range for solo [SeriesType.INSULIN_DELIVERY]: 0 at the top, down to `-niceUp(windowedBasalMax)`. */
+internal fun insulinDeliveryAxisRange(windowedBasalMax: Double): AxisRange? {
+    if (!(windowedBasalMax > 0.0) || !windowedBasalMax.isFinite()) return null
+    return AxisRange(min = -niceUp(windowedBasalMax), max = 0.0, reference = 0.0)
+}
+
+/** Drawn axis bounds for paired [SeriesType.INSULIN_DELIVERY]: hangs from the top over [SECONDARY_BASAL_HEIGHT_FRACTION] of the chart. */
+internal fun pairedBasalAxisBounds(windowedBasalMax: Double): AxisBounds {
+    val maxY = if (windowedBasalMax > 0.0 && windowedBasalMax.isFinite()) windowedBasalMax / SECONDARY_BASAL_HEIGHT_FRACTION else 1.0
+    return AxisBounds(min = -maxY, max = 0.0)
+}
 
 /**
  * The range for [values] by [rule], or null when there are no values. A value that is NaN or infinite
@@ -105,9 +130,14 @@ private fun AxisRange.stretchedTo(reference: Double, target: Double): AxisBounds
 /** The bounds a graph draws its axes with. [right] is null when the graph has no right axis with values. */
 internal data class GraphAxes(val left: AxisBounds, val right: AxisBounds?)
 
-/** The drawn axes of a graph from the ranges of its two sides. */
-internal fun graphAxes(left: AxisRange?, right: AxisRange?): GraphAxes = when {
+/**
+ * The drawn axes of a graph from the ranges of its two sides. With [basalBand], the left axis extends
+ * above its values so they occupy the lower [PRIMARY_HEIGHT_FRACTION] of the height and the top-hanging
+ * [SeriesType.INSULIN_DELIVERY] layer takes the upper band without needing a right-axis scale.
+ */
+internal fun graphAxes(left: AxisRange?, right: AxisRange?, basalBand: Boolean = false): GraphAxes = when {
     left == null  -> GraphAxes(EMPTY_AXIS, right?.bounds)
+    basalBand     -> GraphAxes(AxisBounds(left.min, left.min + (left.max - left.min) / PRIMARY_HEIGHT_FRACTION), null)
     right == null -> GraphAxes(left.bounds, null)
     else          -> alignReferences(left, right).let { (l, r) -> GraphAxes(l, r) }
 }

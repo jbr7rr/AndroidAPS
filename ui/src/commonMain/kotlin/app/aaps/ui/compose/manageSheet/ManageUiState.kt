@@ -1,8 +1,16 @@
 package app.aaps.ui.compose.manageSheet
 
 import androidx.compose.runtime.Immutable
+import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.pump.actions.CustomAction
+
+/** Active plugin tile shown in the Manage sheet's Plugins section. */
+@Immutable
+data class ManagePluginItem(
+    val plugin: PluginBase,
+    val type: PluginType
+)
 
 /**
  * UI state for the Actions/Manage screen
@@ -33,7 +41,8 @@ data class ManageUiState(
     val cancelTempBasalText: String = "",
     val cancelExtendedBolusText: String = "",
 
-    // Pump
+    // Pump & active plugins (Pump, CGM, APS, allowlisted Sync)
     val pumpPlugin: PluginBase,
+    val activePlugins: List<ManagePluginItem> = emptyList(),
     val customActions: List<CustomAction> = emptyList()
 )

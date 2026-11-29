@@ -6,6 +6,7 @@ import app.aaps.core.interfaces.automation.Automation
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileRepository
 import app.aaps.core.interfaces.scenes.SceneStore
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.StringNonKey
 import app.aaps.core.keys.interfaces.ClientRole
 import app.aaps.core.keys.interfaces.VisibilityContext
@@ -55,8 +56,14 @@ class QuickLaunchConfigViewModelFixture(private val screen: AapsScreenFixture) {
      * value would show the list never changing, which is not what a user sees.
      */
     private var storedJson: String = "[]"
+    private var showBar: Boolean = true
 
     init {
+        whenever(screen.preferences.get(BooleanKey.OverviewShowQuickLaunch)).thenAnswer { showBar }
+        doAnswer { invocation ->
+            showBar = invocation.getArgument(1)
+            Unit
+        }.whenever(screen.preferences).put(eq(BooleanKey.OverviewShowQuickLaunch), any<Boolean>())
         whenever(screen.preferences.get(StringNonKey.QuickLaunchActions)).thenAnswer { storedJson }
         doAnswer { invocation ->
             storedJson = invocation.getArgument(1)

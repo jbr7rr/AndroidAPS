@@ -33,6 +33,7 @@ import app.aaps.core.interfaces.rx.weardata.CwfMetadataKey
 import app.aaps.core.interfaces.rx.weardata.EventData
 import app.aaps.core.interfaces.alerts.EatReminder
 import app.aaps.core.interfaces.scenes.SceneAutomationApi
+import app.aaps.core.interfaces.sync.Wear
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.IntKey
@@ -100,7 +101,7 @@ class WearPlugin(
         .description(SyncStrings.description_wear)
         .composeContent { WearComposeContent() },
     aapsLogger = aapsLogger, rh = rh, preferences = preferences, notificationManager = notificationManager
-) {
+), Wear {
 
     private var scope: CoroutineScope? = null
     private val deferredStart = DeferredForegroundStart()

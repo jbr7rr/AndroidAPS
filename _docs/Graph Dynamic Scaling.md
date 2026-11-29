@@ -205,10 +205,7 @@ the green".
 
 ### The negative tail
 
-The BG axis starts at 0 (see section 5). The room below the low mark goes down to the top of the
-basal, `lowMark × (1 − BASAL_TOP_OF_LOW_MARK)`, so a negative activity tail stops above the basal
-instead of being drawn over it. (Before the axis went back to 0, its floor sat on or just
-under the low mark in most setups, and the tail was clipped there.)
+The BG axis scales to the visible active range (`niceScale(dataMin, dataMax)`, floored at `lowMark`). The room below the low mark is `(lowMark - niceBgScale.min).coerceAtLeast(0.0)`, so negative activity never draws below the visible BG axis floor.
 
 `ActivityGraphData.maxActivity` (a `max(|activity|)` over the whole loaded day, computed in
 `PrepareGraphDataRunner`) was the only input to the old formulas and was removed with them.
@@ -217,13 +214,10 @@ under the low mark in most setups, and the tail was clipped there.)
 
 ## 5. Basal and treatments on the BG graph
 
-The BG graph shows what AAPS 3 showed under the curve, so no graph below BG is needed by default:
+The BG graph shows basal and treatments under the curve:
 
-- **The BG axis starts at 0.** The top is still windowed (`niceScale(0.0, dataMax)`).
-- **Basal** is drawn in BG units: 0 U/h at BG 0, and the highest basal of the visible window
-  (`basalWindowMax`, `GraphUtils.kt`) at `BASAL_TOP_OF_LOW_MARK` (0.6) of the low mark, so it stays
-  under the LOW band. It is the first layer, so a low reading is drawn over it. The step
-  series reach the right edge of the axis (`processStepPoints`).
+- **The BG axis uses active-range scaling.** Both min and max are windowed (`niceScale(dataMin, dataMax)`), floored/ceiled at `lowMark`/`highMark` so calm windows are not compressed above a fixed `0` floor.
+- **Basal** is drawn in BG units anchored at the active BG floor (`niceBgScale.min`), with the highest basal of the visible window (`basalWindowMax`, `GraphUtils.kt`) reaching `BASAL_HEIGHT_FRACTION` (0.22) of the visible BG axis span. It is the first layer, so a low reading is drawn over it. The step series reach the right edge of the axis (`processStepPoints`).
 - **Manual boluses and carbs** are markers on the curve (`TreatmentMarkers.kt`). A bolus has its
   amount above it, carbs below. A label that would not fit inside the graph is left out.
 - **SMBs** are small triangles standing on the bottom edge, as on the zero line of the old IOB

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.StringNonKey
 import app.aaps.core.objects.wizard.QuickWizardEntry
 import app.aaps.ui.compose.testing.AapsScreenFixture
@@ -103,6 +104,16 @@ class QuickLaunchConfigScreenTest {
     // ---------------------------------------------------------------------------------------------
     // The selected list
     // ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun togglingShowQuickLaunchBarPersistsPreference() {
+        val toggleTitle = context.getString(app.aaps.core.keys.R.string.pref_title_overview_show_quick_launch)
+        setScreen()
+
+        compose.onNodeWithText(toggleTitle).assertIsDisplayed().performClick()
+
+        verify(screen.preferences).put(BooleanKey.OverviewShowQuickLaunch, false)
+    }
 
     @Test
     fun anEmptySelectionSaysSoUnderItsOwnHeader() {

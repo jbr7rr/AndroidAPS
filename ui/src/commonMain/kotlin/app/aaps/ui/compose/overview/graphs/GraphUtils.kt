@@ -596,6 +596,20 @@ fun triangleBelowShape(tipInset: Float = 0f): Shape = GenericShape { size, _ ->
 }
 
 /**
+ * Inverted triangle pointing downward, drawn in the lower half of its box: flat base along the
+ * data point's y-coordinate (e.g., y = 0 at the top edge of an upside-down insulin delivery layer),
+ * apex pointing down into the graph. Vertical mirror of [TriangleShape].
+ */
+val InvertedTriangleBelowShape: Shape = GenericShape { size, _ ->
+    val baseHalf = size.width * 0.3f
+    val cx = size.width / 2f
+    moveTo(cx - baseHalf, size.height / 2f)  // Top left (base at data point)
+    lineTo(cx + baseHalf, size.height / 2f)  // Top right (base at data point)
+    lineTo(cx, size.height)                  // Bottom center (apex pointing down)
+    close()
+}
+
+/**
  * Size of a treatment marker (manual bolus, carbs) per [MarkerTier], the same on every graph.
  * The largest, with the BG graph's tip gap added on both sides, must stay within [NORMALIZER_POINT_SIZE].
  */

@@ -228,12 +228,30 @@ internal class SecondaryGraphScaleHelpersTest {
         }
 
         @Test
-        fun `every pair keeps both series, the first one on the left`() {
+        fun `every pair keeps both series, with insulin delivery always on the right overlay slot`() {
             for (first in configurable) for (second in configurable - first) {
                 val sides = graphSides(listOf(first, second))
-                assertThat(sides.left.first()).isEqualTo(first)
                 assertThat(sides.left + sides.right).containsExactly(first, second)
+                when {
+                    first == SeriesType.INSULIN_DELIVERY  -> {
+                        assertThat(sides.left).containsExactly(second)
+                        assertThat(sides.right).containsExactly(SeriesType.INSULIN_DELIVERY)
+                    }
+
+                    second == SeriesType.INSULIN_DELIVERY -> {
+                        assertThat(sides.left).containsExactly(first)
+                        assertThat(sides.right).containsExactly(SeriesType.INSULIN_DELIVERY)
+                    }
+
+                    else                                  -> assertThat(sides.left.first()).isEqualTo(first)
+                }
             }
+        }
+
+        @Test
+        fun `solo insulin delivery takes the left axis`() {
+            assertThat(graphSides(listOf(SeriesType.INSULIN_DELIVERY)))
+                .isEqualTo(GraphSides(listOf(SeriesType.INSULIN_DELIVERY), emptyList()))
         }
     }
 
@@ -373,6 +391,32 @@ internal class SecondaryGraphScaleHelpersTest {
             val (left, right) = alignReferences(cob, deviations)
 
             assertThat(graphAxes(cob, deviations)).isEqualTo(GraphAxes(left, right))
+        }
+
+        @Test
+        fun `basalBand reserves headroom above the primary series without adding a right axis`() {
+            val iob = AxisRange(0.0, 3.0, 0.0)
+            val axes = graphAxes(iob, null, basalBand = true)
+
+            assertThat(axes.left.min).isEqualTo(0.0)
+            assertThat(axes.left.max).isWithin(1e-9).of(4.0)
+            assertThat(axes.right).isNull()
+        }
+
+        @Test
+        fun `solo insulin delivery axis starts at zero at the top and rounds max downward`() {
+            assertThat(insulinDeliveryAxisRange(1.8)).isEqualTo(AxisRange(-1.8, 0.0, 0.0))
+            assertThat(insulinDeliveryAxisRange(1.85)).isEqualTo(AxisRange(-2.0, 0.0, 0.0))
+            assertThat(insulinDeliveryAxisRange(0.0)).isNull()
+            assertThat(insulinDeliveryAxisRange(Double.NaN)).isNull()
+        }
+
+        @Test
+        fun `paired basal bounds hang from zero over the configured top band fraction`() {
+            val bounds = pairedBasalAxisBounds(1.5)
+            assertThat(bounds.max).isEqualTo(0.0)
+            assertThat(bounds.min).isWithin(1e-9).of(-1.5 / SECONDARY_BASAL_HEIGHT_FRACTION)
+            assertThat(pairedBasalAxisBounds(0.0)).isEqualTo(EMPTY_BASAL_AXIS)
         }
     }
 

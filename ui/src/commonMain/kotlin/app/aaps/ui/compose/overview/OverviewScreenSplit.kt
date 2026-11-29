@@ -81,6 +81,7 @@ fun OverviewScreenSplit(
     formatDuration: (Long) -> String = { ms -> "${(ms / 60000L).toInt()}m" },
     /** The "time to eat" bar, under the scene bar. */
     eatReminderBanner: @Composable () -> Unit = {},
+    hasQuickLaunchToolbar: Boolean = true,
     /** Height of the bars drawn over the content in preview mode; both columns need it as extra space at their end. */
     overlaidBarsHeight: Dp = 0.dp,
     /** Progress of the IOB / graph calculation, 100 when done. Shown as a thin ring inside the BG ring. */
@@ -217,8 +218,8 @@ fun OverviewScreenSplit(
                         onExpandedChange = { statusExpanded = it }
                     )
                     // The QuickLaunch toolbar is centred over both columns, so this one needs space at its end too,
-                    // like the graphs column has
-                    Spacer(Modifier.height(AapsSpacing.fabClearance + overlaidBarsHeight))
+                    // like the graphs column has; reclaim dead space when the toolbar is hidden.
+                    Spacer(Modifier.height((if (hasQuickLaunchToolbar) AapsSpacing.fabClearance else AapsSpacing.medium) + overlaidBarsHeight))
                 }
                 if (onCompactMenuClick != null) {
                     CompactMenuButton(onClick = onCompactMenuClick, modifier = Modifier.align(Alignment.TopStart))
@@ -235,6 +236,7 @@ fun OverviewScreenSplit(
             ) {
                 GraphsSection(
                     graphViewModel = graphViewModel, isSimpleMode = isSimpleMode, iobText = iobUiState.text, cobText = cobUiState.text,
+                    hasQuickLaunchToolbar = hasQuickLaunchToolbar,
                     overlaidBarsHeight = overlaidBarsHeight
                 )
             }

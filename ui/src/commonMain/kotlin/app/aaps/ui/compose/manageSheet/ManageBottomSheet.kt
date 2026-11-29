@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Visibility
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.pump.actions.CustomAction
@@ -53,6 +55,7 @@ import app.aaps.core.keys.interfaces.ClientRole
 import app.aaps.core.keys.interfaces.ElementVisibility
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalClientRole
 import app.aaps.core.ui.compose.LocalConfig
 import app.aaps.core.ui.compose.MasterOfflineBanner
@@ -65,6 +68,7 @@ import app.aaps.core.ui.compose.navigation.color
 import app.aaps.core.ui.compose.navigation.description
 import app.aaps.core.ui.compose.navigation.icon
 import app.aaps.core.ui.compose.navigation.label
+import app.aaps.core.ui.compose.pluginCategoryTitle
 import app.aaps.core.ui.compose.rememberBringIntoViewOnExpand
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.core.ui.compose.stringResourceOrNull
@@ -89,9 +93,10 @@ fun ManageBottomSheet(
     // Cancel text strings
     cancelTempBasalText: String,
     cancelExtendedBolusText: String,
-    // Pump
+    // Pump & active plugins
     isPatchPump: Boolean,
     pumpPlugin: PluginBase,
+    activePlugins: List<ManagePluginItem> = emptyList(),
     customActions: List<CustomAction>,
     // Callbacks
     onNavigate: (NavigationRequest) -> Unit,
@@ -123,6 +128,7 @@ fun ManageBottomSheet(
             cancelExtendedBolusText = cancelExtendedBolusText,
             isPatchPump = isPatchPump,
             pumpPlugin = pumpPlugin,
+            activePlugins = activePlugins,
             customActions = customActions,
             onDismiss = onDismiss,
             onNavigate = onNavigate,
@@ -154,6 +160,7 @@ internal fun ManageBottomSheetContent(
     cancelExtendedBolusText: String,
     isPatchPump: Boolean = false,
     pumpPlugin: PluginBase? = null,
+    activePlugins: List<ManagePluginItem> = emptyList(),
     customActions: List<CustomAction>,
     onDismiss: () -> Unit = {},
     onNavigate: (NavigationRequest) -> Unit = {},
@@ -254,19 +261,6 @@ internal fun ManageBottomSheetContent(
                     )
                 }
             }
-            if (pumpPlugin != null && showPump) {
-                add(ElementType.PUMP) { modifier ->
-                    ManageGridItem(
-                        text = stringResource(CoreUiStrings.pump_management),
-                        icon = pumpPlugin.pluginDescription.icon ?: ElementType.PUMP.icon(),
-                        color = ElementType.PUMP.color(),
-                        onDismiss = onDismiss,
-                        onClick = { onNavigate(NavigationRequest.Element(ElementType.PUMP)) },
-                        description = pumpPlugin.name,
-                        modifier = modifier
-                    )
-                }
-            }
             if (showAuthorizedClients) {
                 add(ElementType.AUTHORIZED_CLIENTS) { modifier ->
                     ManageGridItem(
@@ -285,6 +279,56 @@ internal fun ManageBottomSheetContent(
                         onNavigate = onNavigate,
                         modifier = modifier
                     )
+                }
+            }
+        }
+
+        // Section: Active plugins (Pump, CGM, APS, and allowlisted Sync: NSClient v3, Tidepool, Wear).
+        // Opening a plugin screen is local navigation, so tiles remain enabled even when offline.
+        val pluginsToShow = activePlugins.ifEmpty {
+            if (pumpPlugin != null && showPump) listOf(ManagePluginItem(pumpPlugin, PluginType.PUMP)) else emptyList()
+        }
+        if (pluginsToShow.isNotEmpty()) {
+            GridSection(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                header = {
+                    HorizontalDivider(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+                    SectionHeader(stringResource(CoreUiStrings.search_category_plugins))
+                }
+            ) {
+                pluginsToShow.forEach { item ->
+                    val elementGate = if (item.type == PluginType.PUMP) ElementType.PUMP else null
+                    add(elementGate) { modifier ->
+                        val (title, subtitle) = when (item.type) {
+                            PluginType.PUMP -> stringResource(CoreUiStrings.pump_management) to item.plugin.name
+                            PluginType.SYNC -> item.plugin.name to stringResource(pluginCategoryTitle(PluginType.SYNC))
+                            else            -> stringResource(pluginCategoryTitle(item.type)) to item.plugin.name
+                        }
+                        val icon = item.plugin.pluginDescription.icon ?: when (item.type) {
+                            PluginType.PUMP -> ElementType.PUMP.icon()
+                            else            -> Icons.Default.Extension
+                        }
+                        val color = when (item.type) {
+                            PluginType.PUMP     -> ElementType.PUMP.color()
+                            PluginType.BGSOURCE -> AapsTheme.elementColors.cgmDex
+                            PluginType.APS      -> AapsTheme.elementColors.aaps
+                            else                -> AapsTheme.elementColors.navigation
+                        }
+                        val request = if (item.type == PluginType.PUMP) {
+                            NavigationRequest.Element(ElementType.PUMP)
+                        } else {
+                            NavigationRequest.Plugin(item.plugin::class.simpleName.orEmpty())
+                        }
+                        ManageGridItem(
+                            text = title,
+                            icon = icon,
+                            color = color,
+                            onDismiss = onDismiss,
+                            onClick = { onNavigate(request) },
+                            description = subtitle,
+                            modifier = modifier
+                        )
+                    }
                 }
             }
         }

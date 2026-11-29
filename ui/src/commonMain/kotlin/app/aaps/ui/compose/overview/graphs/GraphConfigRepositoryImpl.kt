@@ -111,8 +111,13 @@ class GraphConfigRepositoryImpl(
          * with Activity as its second series when its Activity overlay was on. So nobody loses the
          * IOB graph on the update. Only a config that already had the most graphs allowed loses its
          * last one, to make room: [GraphConfig.MAX_SECONDARY_GRAPHS] did not change.
+         *
+         * 4: [SeriesType.INSULIN_DELIVERY] (TBR/basal + SMB triangles) became a toggleable overlay on
+         * the BG graph and selectable on secondary graphs. Configs older than version 4 append
+         * [SeriesType.INSULIN_DELIVERY] to `bgOverlays` so existing setups retain basal/SMB on BG
+         * until explicitly turned off.
          */
-        private const val CURRENT_VERSION = 3
+        private const val CURRENT_VERSION = 4
 
         /**
          * The graphs below BG that the app showed by default before version 3: the fixed IOB graph with
@@ -185,8 +190,16 @@ class GraphConfigRepositoryImpl(
 
         fun fromJson(json: String): GraphConfig {
             val obj = Json.parseToJsonElement(json) as JsonObject
-            val bgOverlays = overlaysFromJson(obj.array(KEY_BG_OVERLAYS), listOf(SeriesType.ACTIVITY, SeriesType.PREDICTIONS))
             val version = (obj[KEY_VERSION] as? JsonPrimitive)?.let { runCatching { it.int }.getOrNull() } ?: 1
+            val defaultBgOverlays = listOf(SeriesType.INSULIN_DELIVERY, SeriesType.ACTIVITY, SeriesType.PREDICTIONS)
+            val parsedBgOverlays = overlaysFromJson(obj.array(KEY_BG_OVERLAYS), defaultBgOverlays)
+            // Version 4: basal + SMB became a toggleable BG overlay; older configs always showed it on BG
+            val bgOverlays =
+                if (version < 4 && SeriesType.INSULIN_DELIVERY !in parsedBgOverlays) {
+                    parsedBgOverlays + SeriesType.INSULIN_DELIVERY
+                } else {
+                    parsedBgOverlays
+                }
             val storedBgHeight = obj.height(KEY_BG_HEIGHT, GraphConfig.DEFAULT_BG_GRAPH_HEIGHT_DP)
             // Version 2: the old default BG height moves to the new one, see CURRENT_VERSION
             val bgHeight =

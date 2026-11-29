@@ -145,6 +145,7 @@ internal class MainViewModelTest {
         // Preference observers created (launchIn deferred) in init.
         whenever(preferences.observe(BooleanKey.GeneralSimpleMode)).thenReturn(MutableStateFlow(true))
         whenever(preferences.observe(BooleanKey.ApsUseSmb)).thenReturn(MutableStateFlow(false))
+        whenever(preferences.observe(BooleanKey.OverviewShowQuickLaunch)).thenReturn(MutableStateFlow(true))
         whenever(preferences.observe(StringNonKey.QuickLaunchActions)).thenReturn(MutableStateFlow(""))
         // Toolbar actions are valid unless a test says otherwise. The view model built here refreshes its
         // toolbar when the first runTest runs the deferred collectors, and an unstubbed isValid (false)
@@ -312,6 +313,32 @@ internal class MainViewModelTest {
 
         assertThat(sut.quickLaunchItems.value.map { it.action }).containsExactly(QuickLaunchAction.Wizard, qw, configButton).inOrder()
         verify(preferences, never()).put(eq(StringNonKey.QuickLaunchActions), any<String>())
+    }
+
+    @Test
+    fun `the toolbar hides all items when OverviewShowQuickLaunch is false and restores them when true`() = runTest {
+        val configButton = QuickLaunchAction.QuickLaunchConfig
+        val json = QuickLaunchSerializer.toJson(listOf(QuickLaunchAction.Wizard, configButton))
+        val showBar = MutableStateFlow(true)
+        whenever(preferences.observe(BooleanKey.OverviewShowQuickLaunch)).thenReturn(showBar)
+        whenever(preferences.observe(StringNonKey.QuickLaunchActions)).thenReturn(MutableStateFlow(json))
+        whenever(quickLaunchResolver.isShownNow(any())).thenReturn(true)
+        whenever(quickLaunchResolver.resolveItem(any())).thenAnswer {
+            ResolvedQuickLaunchItem(action = it.getArgument(0), label = "item", icon = Icons.Default.Add)
+        }
+        sut = buildSut()
+        backgroundScope.launch { sut.quickLaunchItems.collect {} }
+        runCurrent()
+
+        assertThat(sut.quickLaunchItems.value.map { it.action }).containsExactly(QuickLaunchAction.Wizard, configButton).inOrder()
+
+        showBar.value = false
+        runCurrent()
+        assertThat(sut.quickLaunchItems.value).isEmpty()
+
+        showBar.value = true
+        runCurrent()
+        assertThat(sut.quickLaunchItems.value.map { it.action }).containsExactly(QuickLaunchAction.Wizard, configButton).inOrder()
     }
 
     /** Answers every protection request with [outcome]. */

@@ -67,11 +67,11 @@ import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import kotlin.concurrent.Volatile
 
 /**
- * Top of the basal on the BG graph, as a share of the low mark. Basal starts at BG 0, and the highest
- * basal in view reaches this share of the low mark, so it stays under the LOW band. The same
- * as in AAPS 3, where the axis also started at 0.
+ * Height of the basal band on the BG graph, as a share of the visible BG axis span.
+ * Basal starts at the active BG floor (`niceBgScale.min`) and the highest basal in view reaches
+ * this fraction of the axis height.
  */
-private const val BASAL_TOP_OF_LOW_MARK = 0.6
+private const val BASAL_HEIGHT_FRACTION = 0.22
 
 /** The line from a meter value to the sensor curve at half the strength of its colour. */
 private const val METER_LINE_ALPHA = 0.5f
@@ -188,8 +188,10 @@ private class MutableYRangeProvider(
  * carbs below it pointing up, and a measured value (calibration, BG check) sits on its own value. See
  * [treatmentMarkers] for the placement rules.
  *
- * The BG axis starts at 0. Basal is drawn in BG units from 0, and the highest basal of the visible
- * window ([basalWindowMax]) reaches [BASAL_TOP_OF_LOW_MARK] of the low mark.
+ * The BG axis scales dynamically to the visible BG/prediction range, floored/ceiled at the
+ * configured LOW/HIGH marks. Basal is drawn in BG units anchored at the active axis floor, and the
+ * highest basal of the visible window ([basalWindowMax]) reaches [BASAL_HEIGHT_FRACTION] of the
+ * visible BG axis span.
  *
  * The insulin activity overlay has no axis of its own: it is mapped into the BG axis' units with
  * zero at the low mark (see [activityOverlayScale]), and never changes the BG scale.
@@ -220,6 +222,7 @@ fun BgGraphCompose(
     val predictions = if (showPredictions) rawPredictions else emptyList()
     val profileUtil = LocalProfileUtil.current
     val predictionHeadroom = remember(profileUtil.units) { profileUtil.fromMgdlToUnits(PREDICTION_AXIS_HEADROOM_MGDL) }
+    val showInsulinDelivery = SeriesType.INSULIN_DELIVERY in bgOverlays
     val basalData by viewModel.basalGraphFlow.collectAsStateWithLifecycle()
     val targetData by viewModel.targetLineFlow.collectAsStateWithLifecycle()
     val treatmentData by viewModel.treatmentGraphFlow.collectAsStateWithLifecycle()
@@ -271,7 +274,7 @@ fun BgGraphCompose(
     // Stable range-provider instance for the start (BG) axis — created once, mutated in place by
     // submitBgModel rather than recreated (see MutableYRangeProvider).
     val startAxisRangeProvider = remember {
-        val initialScale = niceScale(0.0, chartConfig.highMark)
+        val initialScale = niceScale(chartConfig.lowMark, chartConfig.highMark)
         MutableYRangeProvider(maxX = maxX, minY = initialScale.min, maxY = initialScale.max)
     }
 
@@ -286,7 +289,7 @@ fun BgGraphCompose(
     // labels showed the new scale. If the next input was equal to the last finished one, Vico skipped
     // it as a repeat, and the lines stayed like that. Same as in SecondaryGraphCompose.
     val modelInput = BgModelInput(
-        bgReadings, bucketedData, predictions, basalData, targetData, epsPoints, activityData, showActivity, chartConfig,
+        bgReadings, bucketedData, predictions, basalData, showInsulinDelivery, targetData, epsPoints, activityData, showActivity, chartConfig,
         minTimestamp, maxX, visibleTimeRange, treatmentData, predictionHeadroom
     )
     val latestModelInput by rememberUpdatedState(modelInput)
@@ -637,6 +640,7 @@ private data class BgModelInput(
     /** Empty when the predictions are not shown */
     val predictions: List<BgDataPoint>,
     val basalData: BasalGraphData,
+    val showInsulinDelivery: Boolean,
     val targetData: TargetLineData,
     val epsPoints: List<EpsGraphPoint>,
     val activityData: ActivityGraphData,
@@ -671,12 +675,13 @@ private suspend fun submitBgModel(
     val activityData = input.activityData
     val treatmentData = input.treatmentData
 
-    // The axis starts at 0, because basal is drawn from BG 0 up to under the low mark (see
-    // BASAL_TOP_OF_LOW_MARK), as in AAPS 3. The top is windowed: BG values within the visible
-    // scroll/zoom window (not the full loaded range), never below chartConfig.highMark (the
-    // "High mark" preference). niceScale(...) rounds the top out a little, to a grid of about a
-    // tenth of the range, instead of using the raw data value; the labels are placed apart from
-    // that (NiceVerticalAxisItemPlacer).
+    // Windowed axis min/max: BG values within the visible scroll/zoom window (not the full
+    // loaded range), floored/ceiled at chartConfig.lowMark/highMark (the "Low mark"/"High mark"
+    // target-range preferences) so the axis never shrinks past the configured target range —
+    // but also never stays locked at a fixed 0 floor when real data sits well above it.
+    // niceScale(...) rounds both bounds out a little, to a grid of about a tenth of the range,
+    // instead of using the raw data values; the labels are placed apart from that
+    // (NiceVerticalAxisItemPlacer).
     // Mutate the stable provider in place (see MutableYRangeProvider) — Vico picks
     // up the new values when it processes the transaction submitted below, without ever
     // recreating BG's chart object.
@@ -696,30 +701,40 @@ private suspend fun submitBgModel(
     fun List<Pair<Long, Double>>.axisValues() = if (windowHasData) filter { inWindow(it.first) }.map { it.second } else map { it.second }
     val realValues = realPoints.axisValues()
     val predictionValues = predictionPoints.axisValues()
+    val dataMin = minOf(
+        realValues.minOrNull() ?: chartConfig.lowMark,
+        predictionValues.minOrNull() ?: chartConfig.lowMark,
+        chartConfig.lowMark
+    )
     val dataMax = bgAxisTop(realValues.maxOrNull(), predictionValues.maxOrNull(), chartConfig.highMark, input.predictionHeadroom)
-    val niceBgScale = niceScale(0.0, dataMax)
+    val niceBgScale = niceScale(dataMin, dataMax)
     startAxisRangeProvider.maxX = input.maxX
     startAxisRangeProvider.minY = niceBgScale.min
     startAxisRangeProvider.maxY = niceBgScale.max
 
-    // Basal in BG units: 0 U/h at BG 0, the highest basal in view at BASAL_TOP_OF_LOW_MARK of the low
-    // mark. The step series reach the right edge, and the scale follows the visible window.
-    val basalProfile = processStepPoints(input.basalData.profileBasal, minTimestamp, 0.0, input.maxX)
-    val basalActual = processStepPoints(input.basalData.actualBasal, minTimestamp, 0.0, input.maxX)
-    val basalMax = basalWindowMax(
-        profile = basalProfile,
-        actual = basalActual,
-        visibleMinX = visibleTimeRange?.let { timestampToX(it.first, minTimestamp) },
-        visibleMaxX = visibleTimeRange?.let { timestampToX(it.second, minTimestamp) },
-        maxBasal = input.basalData.maxBasal
-    )
-    val basalToBg = if (basalMax > 0.0) chartConfig.lowMark * BASAL_TOP_OF_LOW_MARK / basalMax else 0.0
+    // Basal in BG units: 0 U/h at the active BG floor (niceBgScale.min), the highest basal in view
+    // at BASAL_HEIGHT_FRACTION of the visible BG span. The step series reach the right edge, and
+    // the scale follows the visible window. Skipped when INSULIN_DELIVERY overlay is turned off.
+    val axisSpan = niceBgScale.max - niceBgScale.min
+    val basalProfile = if (input.showInsulinDelivery) processStepPoints(input.basalData.profileBasal, minTimestamp, 0.0, input.maxX) else emptyList()
+    val basalActual = if (input.showInsulinDelivery) processStepPoints(input.basalData.actualBasal, minTimestamp, 0.0, input.maxX) else emptyList()
+    val basalMax = if (input.showInsulinDelivery) {
+        basalWindowMax(
+            profile = basalProfile,
+            actual = basalActual,
+            visibleMinX = visibleTimeRange?.let { timestampToX(it.first, minTimestamp) },
+            visibleMaxX = visibleTimeRange?.let { timestampToX(it.second, minTimestamp) },
+            maxBasal = input.basalData.maxBasal
+        )
+    } else {
+        0.0
+    }
+    val basalToBg = if (basalMax > 0.0) axisSpan * BASAL_HEIGHT_FRACTION / basalMax else 0.0
 
     // Activity overlay: zero anchored on the low mark (the LOW band),
     // scaled from the visible window like every other curve. The BG axis above is never changed
     // to fit it — the activity is fitted into the room the BG axis already leaves on each side
-    // of the low mark. Below the low mark only down to the top of the basal, which has the rest.
-    // Prediction points count too, same reason as for the BG values above.
+    // of the low mark. Prediction points count too, same reason as for the BG values above.
     val windowedActivity = (activityData.activity + activityData.activityPrediction)
         .filter { inWindow(it.timestamp) }
         .map { it.value }
@@ -729,11 +744,10 @@ private suspend fun submitBgModel(
         activityMax = windowedActivity.maxOrNull() ?: 0.0,
         zeroLevel = chartConfig.lowMark,
         roomAbove = niceBgScale.max - chartConfig.lowMark,
-        roomBelow = chartConfig.lowMark * (1.0 - BASAL_TOP_OF_LOW_MARK)
+        roomBelow = (chartConfig.lowMark - niceBgScale.min).coerceAtLeast(0.0)
     )
 
     // Treatment markers: heights come from the curve itself, so they are rebuilt with the axis
-    val axisSpan = niceBgScale.max - niceBgScale.min
     val markers = treatmentMarkers(
         boluses = treatmentData.boluses,
         carbs = treatmentData.carbs,
@@ -758,7 +772,11 @@ private suspend fun submitBgModel(
         // Block 1 → Basal layer (layer 0, start axis): actual first, then profile, as the lines
         lineModel {
             for (pts in listOf(basalActual, basalProfile)) {
-                val (x, y) = if (pts.size >= 2) pts.map { it.first } to pts.map { it.second * basalToBg } else EMPTY_BASAL
+                val (x, y) = if (pts.size >= 2) {
+                    pts.map { it.first } to pts.map { niceBgScale.min + it.second * basalToBg }
+                } else {
+                    EMPTY_BASAL
+                }
                 series(x = x, y = y)
             }
         }
@@ -878,7 +896,9 @@ private suspend fun submitBgModel(
                 if (markersOfTier.isEmpty()) series(x = listOf(0.0, 1.0), y = MARKER_EMPTY_Y)
                 else series(x = markersOfTier.map { it.x }, y = markersOfTier.map { it.y })
             }
-            for (tier in MarkerTier.entries) markerSeries(markers.smb.filter { it.tier == tier })
+            for (tier in MarkerTier.entries) {
+                markerSeries(if (input.showInsulinDelivery) markers.smb.filter { it.tier == tier } else emptyList())
+            }
             for (tier in MarkerTier.entries) markerSeries(markers.insulin.filter { it.tier == tier })
             for (tier in MarkerTier.entries) markerSeries(markers.carbs.filter { it.tier == tier })
             val measured = markers.calibrations

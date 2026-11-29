@@ -246,18 +246,7 @@ fun treatmentMarkers(
     }
 
     // Sized against the largest SMB of the loaded range, the same as on the IOB graph
-    val validSmbs = boluses.filter { it.isValid && it.bolusType == BolusType.SMB }
-    val smbAmounts = validSmbs.map { it.amount }
-    val smbMarkers = validSmbs.mapNotNull { smb ->
-        val x = timestampToX(smb.timestamp, minTimestamp)
-        if (!inRange(x)) return@mapNotNull null
-        TreatmentMarker(
-            x = x,
-            y = minY,
-            tier = tierOf(smb.amount, smbAmounts),
-            amount = smb.amount
-        )
-    }
+    val smbMarkers = smbMarkersAt(boluses, minTimestamp, minX, maxX, y = minY)
 
     val calibrationPoints = measuredGlucosePoints(calibrations, therapyEvents).mapNotNull { (timestamp, value) ->
         val x = timestampToX(timestamp, minTimestamp)
@@ -275,6 +264,32 @@ fun treatmentMarkers(
         insulin = insulin.sortedBy { it.x },
         carbs = carbsMarkers.sortedBy { it.x },
         calibrations = calibrationPoints.sortedBy { it.x },
-        smb = smbMarkers.sortedBy { it.x }
+        smb = smbMarkers
     )
+}
+
+/**
+ * SMB markers placed at a fixed [y] coordinate (e.g. `minY` on the BG graph or `0.0` at the top edge
+ * of an upside-down secondary insulin delivery layer), sized against the largest SMB in [boluses]
+ * and sorted by ascending x.
+ */
+internal fun smbMarkersAt(
+    boluses: List<BolusGraphPoint>,
+    minTimestamp: Long,
+    minX: Double,
+    maxX: Double,
+    y: Double
+): List<TreatmentMarker> {
+    val validSmbs = boluses.filter { it.isValid && it.bolusType == BolusType.SMB }
+    val smbAmounts = validSmbs.map { it.amount }
+    return validSmbs.mapNotNull { smb ->
+        val x = timestampToX(smb.timestamp, minTimestamp)
+        if (x !in minX..maxX) return@mapNotNull null
+        TreatmentMarker(
+            x = x,
+            y = y,
+            tier = tierOf(smb.amount, smbAmounts),
+            amount = smb.amount
+        )
+    }.sortedBy { it.x }
 }

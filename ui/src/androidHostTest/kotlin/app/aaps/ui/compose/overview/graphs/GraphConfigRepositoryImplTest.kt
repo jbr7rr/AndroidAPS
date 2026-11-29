@@ -25,9 +25,12 @@ class GraphConfigRepositoryImplTest {
     @Test
     fun `a configuration survives a round trip`() {
         val config = GraphConfig(
-            bgOverlays = listOf(SeriesType.ACTIVITY, SeriesType.PREDICTIONS),
+            bgOverlays = listOf(SeriesType.INSULIN_DELIVERY, SeriesType.ACTIVITY, SeriesType.PREDICTIONS),
             bgHeight = 200,
-            secondaryGraphs = listOf(SecondaryGraph(listOf(SeriesType.IOB), 150), SecondaryGraph(listOf(SeriesType.COB), 180))
+            secondaryGraphs = listOf(
+                SecondaryGraph(listOf(SeriesType.IOB, SeriesType.INSULIN_DELIVERY), 150),
+                SecondaryGraph(listOf(SeriesType.COB), 180)
+            )
         )
 
         val restored = GraphConfigRepositoryImpl.fromJson(GraphConfigRepositoryImpl.toJson(config))
@@ -134,7 +137,7 @@ class GraphConfigRepositoryImplTest {
 
     @Test
     fun `heights are clamped to the allowed range`() {
-        val restored = GraphConfigRepositoryImpl.fromJson("""{"version":3,"bgHeight":10,"secondaryGraphs":[{"series":["COB"],"height":100000}]}""")
+        val restored = GraphConfigRepositoryImpl.fromJson("""{"version":4,"bgHeight":10,"secondaryGraphs":[{"series":["COB"],"height":100000}]}""")
 
         assertThat(restored.bgHeight).isEqualTo(GraphConfig.DEFAULT_GRAPH_HEIGHT_DP)
         assertThat(restored.secondaryGraphs.first().height).isEqualTo(GraphConfig.MAX_GRAPH_HEIGHT_DP)
@@ -173,15 +176,26 @@ class GraphConfigRepositoryImplTest {
     fun `missing overlays fall back to the defaults`() {
         val restored = GraphConfigRepositoryImpl.fromJson("{}")
 
-        assertThat(restored.bgOverlays).containsExactly(SeriesType.ACTIVITY, SeriesType.PREDICTIONS).inOrder()
+        assertThat(restored.bgOverlays)
+            .containsExactly(SeriesType.INSULIN_DELIVERY, SeriesType.ACTIVITY, SeriesType.PREDICTIONS).inOrder()
         // The fixed IOB graph had Activity on by default, so the migrated graph has it too
         assertThat(restored.secondaryGraphs.first()).isEqualTo(iobGraphWithActivity)
     }
 
     @Test
-    fun `an empty overlay list is kept empty, not replaced by the default`() {
-        // Written explicitly means the user turned them all off - that is not the same as absent.
-        val restored = GraphConfigRepositoryImpl.fromJson("""{"bgOverlays":[]}""")
+    fun `a version 3 config gains INSULIN_DELIVERY on BG during migration`() {
+        val v3WithOverlays = GraphConfigRepositoryImpl.fromJson("""{"version":3,"bgOverlays":["ACTIVITY","PREDICTIONS"]}""")
+        assertThat(v3WithOverlays.bgOverlays)
+            .containsExactly(SeriesType.ACTIVITY, SeriesType.PREDICTIONS, SeriesType.INSULIN_DELIVERY).inOrder()
+
+        val v3Empty = GraphConfigRepositoryImpl.fromJson("""{"version":3,"bgOverlays":[]}""")
+        assertThat(v3Empty.bgOverlays).containsExactly(SeriesType.INSULIN_DELIVERY)
+    }
+
+    @Test
+    fun `an empty overlay list in version 4 is kept empty, not replaced by the default`() {
+        // Written explicitly in v4 means the user turned all overlays off, including insulin delivery.
+        val restored = GraphConfigRepositoryImpl.fromJson("""{"version":4,"bgOverlays":[]}""")
 
         assertThat(restored.bgOverlays).isEmpty()
     }
