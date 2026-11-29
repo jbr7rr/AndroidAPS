@@ -3,6 +3,7 @@ package app.aaps.core.ui
 enum class UiMode(val stringValue: String) {
     LIGHT("light"),
     DARK("dark"),
+    TRUE_BLACK("true_black"),
     SYSTEM("system")
     ;
 

@@ -283,19 +283,41 @@ object AapsTheme {
     val spacing: AapsSpacing get() = AapsSpacing
 }
 
+internal val LightColorScheme = lightColorScheme()
+
+internal val DarkColorScheme = darkColorScheme(
+    secondaryContainer = Color(0xFF635F6A)
+)
+
+internal val TrueBlackColorScheme = darkColorScheme(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0E0E11),
+    surfaceContainer = Color(0xFF141418),
+    surfaceContainerHigh = Color(0xFF1C1C21),
+    surfaceContainerHighest = Color(0xFF26262C),
+    surfaceVariant = Color(0xFF28282E),
+    secondaryContainer = Color(0xFF4E4A56),
+    outlineVariant = Color(0xFF2E2E35),
+    surfaceTint = Color.Transparent,
+)
+
 /**
  * Main AAPS theme wrapper that applies Material 3 theming with custom extensions.
  * Wraps content with Material 3 ColorScheme and provides AAPS-specific theme values.
  *
  * **Features:**
- * - Material 3 color scheme (light/dark mode)
- * - User preference-based theme selection (Light, Dark, System)
+ * - Material 3 color scheme (light/dark/true black mode)
+ * - User preference-based theme selection (Light, Dark, True Black, System)
  * - Reactive theme switching (listens to preference changes via Flow)
  * - Custom AAPS color schemes (ProfileHelperColors)
  *
  * **Theme Modes:**
  * - LIGHT: Always use light theme
  * - DARK: Always use dark theme
+ * - TRUE_BLACK: Always use pure black (AMOLED) dark theme
  * - SYSTEM: Follow system dark mode setting
  *
  * The theme automatically updates when user changes dark mode preference in settings.
@@ -319,15 +341,11 @@ fun AapsTheme(
     val darkModeValue by preferences.observe(StringKey.GeneralDarkMode).collectAsState()
     val uiMode = UiMode.fromString(darkModeValue)
 
-    val lightColors = lightColorScheme()
-    val darkColors = darkColorScheme(
-        secondaryContainer = Color(0xFF635F6A)
-    )
-
     val isDark = when (uiMode) {
-        UiMode.LIGHT  -> false
-        UiMode.DARK   -> true
-        UiMode.SYSTEM -> isSystemInDarkTheme()
+        UiMode.LIGHT      -> false
+        UiMode.DARK       -> true
+        UiMode.TRUE_BLACK -> true
+        UiMode.SYSTEM     -> isSystemInDarkTheme()
     }
 
     // Keep system bar icon color in sync with the AAPS-effective theme so
@@ -335,7 +353,11 @@ fun AapsTheme(
     // colorScheme.surface). Reactive — no activity recreate needed.
     SystemBarAppearance(isDark)
 
-    val scheme = if (isDark) darkColors else lightColors
+    val scheme = when {
+        uiMode == UiMode.TRUE_BLACK -> TrueBlackColorScheme
+        isDark                      -> DarkColorScheme
+        else                        -> LightColorScheme
+    }
     val profileViewerColors = if (isDark) DarkProfileHelperColors else LightProfileHelperColors
     val treatmentIconColors = if (isDark) DarkElementColors else LightElementColors
     val generalColors = if (isDark) DarkGeneralColors else LightGeneralColors
