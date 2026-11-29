@@ -39,8 +39,7 @@ fun LoopActionBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState
     ) {
         Column(
             modifier = Modifier

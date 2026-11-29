@@ -26,6 +26,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.ui.CoreUiStrings
@@ -53,8 +54,7 @@ fun ScenesBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
@@ -163,7 +163,7 @@ fun ScenesBottomSheet(
                             )
                         }
                     },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = if (disabled) Modifier
                     else Modifier.clickable {
                         onDismiss()
@@ -199,7 +199,7 @@ fun ScenesBottomSheet(
                                 color = sceneColor.copy(alpha = itemAlpha)
                             )
                         },
-                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = if (disabled) Modifier
                         else Modifier.clickable {
                             onDismiss()

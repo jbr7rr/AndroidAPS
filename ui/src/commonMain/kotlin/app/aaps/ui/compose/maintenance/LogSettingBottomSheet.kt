@@ -42,8 +42,7 @@ fun LogSettingBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState
     ) {
         LogSettingBottomSheetContent(
             logElements = logElements,

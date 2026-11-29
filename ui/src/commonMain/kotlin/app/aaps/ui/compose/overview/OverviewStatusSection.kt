@@ -192,8 +192,7 @@ private fun StatusLightsSettingsBottomSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState
     ) {
         StatusLightsSettingsContent(settingsDef = settingsDef)
     }
