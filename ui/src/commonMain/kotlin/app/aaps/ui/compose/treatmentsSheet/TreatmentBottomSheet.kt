@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.keys.interfaces.ElementVisibility
@@ -75,8 +76,7 @@ fun TreatmentBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState
     ) {
         if (showSettings && treatmentButtonsDef != null) {
             TreatmentSettingsContent(
@@ -205,7 +205,7 @@ internal fun TreatmentSelectionContent(
                         enabled = itemEnabled
                     )
                 },
-                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = if (itemEnabled) Modifier.clickable {
                     onDismiss()
                     onNavigate(NavigationRequest.QuickWizard(item.guid))
@@ -355,7 +355,7 @@ private fun TreatmentItem(
                 enabled = effectiveEnabled
             )
         },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = if (effectiveEnabled) Modifier.clickable {
             onDismiss()
             onClick()

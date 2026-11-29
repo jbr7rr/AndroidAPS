@@ -74,8 +74,7 @@ fun MaintenanceBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState
     ) {
         MaintenanceBottomSheetContent(
             onDismiss = onDismiss,
@@ -405,7 +404,7 @@ private fun MaintenanceItem(
     danger: Boolean = false
 ) {
     val containerColor = if (danger) MaterialTheme.colorScheme.errorContainer
-    else MaterialTheme.colorScheme.surface
+    else Color.Transparent
     val contentColor = if (danger) MaterialTheme.colorScheme.onErrorContainer
     else color
 

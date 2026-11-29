@@ -15,6 +15,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -56,8 +57,7 @@ fun NotificationBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismissSheet,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        sheetState = sheetState
     ) {
         LazyColumn {
             item {
@@ -116,6 +116,7 @@ private fun NotificationItem(
             supportingContent = {
                 Text(text = dateUtil.timeString(notification.date))
             },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = if (levelState != null) {
                 Modifier.semantics { stateDescription = levelState }
             } else {
