@@ -570,7 +570,7 @@ private fun lineFor(
     cobLine: LineCartesianLayer.Line,
     insulinDeliveryStyles: InsulinDeliveryLineStyles
 ): LineCartesianLayer.Line = when (slot) {
-    is SeriesSlot.DeviationLine -> createColumnLine(deviationColor(slot.type))
+    is SeriesSlot.DeviationLine -> createColumnLine(deviationColor(slot.type, colors.deviationEqual))
     SeriesSlot.StepsColumns     -> createColumnLine(colors.steps)
     SeriesSlot.IobLine          -> iobStyles.iobLine
     SeriesSlot.ExtBolus         -> iobStyles.extBolusLine
@@ -689,6 +689,7 @@ data class SeriesColors(
     val cob: Color,
     val bgi: Color,
     val deviations: Color,
+    val deviationEqual: Color,
     val sensitivity: Color,
     val varSensitivity: Color,
     val devSlope: Color,
@@ -728,6 +729,7 @@ fun rememberSeriesColors(): SeriesColors {
             cob = cobColor,                         // #FB8C00 orange (matches @color/cob)
             bgi = Color(0xFF00EEEE),                // cyan (matches @color/bgi)
             deviations = Color(0xFF00EEEE),         // cyan (matches @color/bgi — legacy uses per-type colors)
+            deviationEqual = onSurface,             // theme-aware neutral deviation (visible on light, dark, and true black)
             sensitivity = onSurface,                // #000000 light / #FFFFFF dark (matches @color/ratio)
             varSensitivity = onSurface,             // same as sensitivity
             devSlope = Color(0xFFFFFF00),            // yellow (matches @color/devSlopePos)
@@ -945,14 +947,13 @@ internal fun formatCarbsLabel(value: Double, decimalFormatter: DecimalFormatter)
 
 private val DEVIATION_COLOR_POSITIVE = Color(0xC000FF00) // green (matches @color/deviationGreen)
 private val DEVIATION_COLOR_NEGATIVE = Color(0xC0FF0000) // red (matches @color/deviationRed)
-private val DEVIATION_COLOR_EQUAL = Color(0x72000000)    // black (matches @color/deviationBlack)
 private val DEVIATION_COLOR_UAM = Color(0xFFC9BD60)      // yellow (matches @color/uam)
 private val DEVIATION_COLOR_CSF = Color(0xC8666666)      // grey (matches @color/deviationGrey)
 
-private fun deviationColor(type: DeviationType): Color = when (type) {
+private fun deviationColor(type: DeviationType, equalColor: Color): Color = when (type) {
     DeviationType.POSITIVE -> DEVIATION_COLOR_POSITIVE
     DeviationType.NEGATIVE -> DEVIATION_COLOR_NEGATIVE
-    DeviationType.EQUAL    -> DEVIATION_COLOR_EQUAL
+    DeviationType.EQUAL    -> equalColor
     DeviationType.UAM      -> DEVIATION_COLOR_UAM
     DeviationType.CSF      -> DEVIATION_COLOR_CSF
 }
