@@ -92,13 +92,17 @@ class NsIncomingDataProcessor(
      * what a fresh install seeds, with the same translated name. Read per record, not hoisted, so records later
      * in a batch pick up a profile switch that landed earlier in it.
      *
+     * A running insulin with an invalid model is not copied onto new records: the mirror keeps it for the
+     * pump concentration, but a guess stamped onto history must be safe to dose. The default does that.
+     *
      * [recordDia] is the DIA a profile switch from AAPS 3.x carries itself, and it wins: it is the DIA that
      * record was dosed with. Then the running insulin's name cannot go with it, because a name carries its
      * curve ("… 75m 6h U100"), so the insulin is named after its peak. The concentration is 1.0: a record
      * from 3.x is older than concentration, and 1.0 leaves its doses as they were.
      */
     private fun fallbackICfg(recordDia: Double? = null): ICfg {
-        val running = profileFunction.runningICfg.value ?: InsulinType.OREF_RAPID_ACTING.getICfg(rh)
+        val running = profileFunction.runningICfg.value?.takeIf { it.isUsable }
+            ?: InsulinType.OREF_RAPID_ACTING.getICfg(rh)
         if (recordDia == null) return running
         return ICfg(
             insulinLabel = rh.gs(InsulinType.fromPeak(running.insulinPeakTime).label),
