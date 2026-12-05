@@ -104,6 +104,7 @@ internal fun IobCobValues(
             modifier = valueModifier
         )
     }
+    val showCob = cobUiState.hasDisplayableCob
     if (stacked) {
         Column(
             modifier = modifier,
@@ -111,7 +112,7 @@ internal fun IobCobValues(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             iob(Modifier.fillMaxWidth())
-            cob(Modifier.fillMaxWidth())
+            if (showCob) cob(Modifier.fillMaxWidth())
         }
     } else {
         Row(
@@ -119,7 +120,7 @@ internal fun IobCobValues(
             horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
         ) {
             iob(Modifier.weight(1f))
-            cob(Modifier.weight(1f))
+            if (showCob) cob(Modifier.weight(1f))
         }
     }
 }
@@ -195,6 +196,18 @@ internal fun valueTextSizes(): List<ValueTextSize> =
     }
 
 /**
+ * Sizes available when IOB is shown solo (COB hidden): allows stepping up to `displaySmall` (36 sp)
+ * when there is room, keeping IOB prominent while still subordinate to the 50 sp BG reading.
+ */
+@Composable
+internal fun soloValueTextSizes(): List<ValueTextSize> =
+    with(MaterialTheme.typography) {
+        valueTextSizes() + listOf(
+            ValueTextSize(displaySmall.copy(fontWeight = FontWeight.Bold), bodyMedium, labelLarge)
+        )
+    }
+
+/**
  * [value] with its unit small: the number, from its sign or first digit to its last digit, keeps the big
  * style; the rest - the unit and the space before it, wherever the translation puts them - gets [unit].
  * Only styled: the text stays exactly as the translation made it.
@@ -215,15 +228,18 @@ internal fun valueWithSmallUnit(value: String, unit: SpanStyle): AnnotatedString
 private const val SIGNS = "-−+"
 
 /**
- * The largest of [valueTextSizes] at which the values fit in [available], one above the other or, with
- * [sideBySide], next to each other. The smallest when none fits: then the header puts them under BG anyway.
+ * The largest of [valueTextSizes] (or [soloValueTextSizes] when [solo] is true) at which the values fit in
+ * [available], one above the other or, with [sideBySide], next to each other. The smallest when none fits:
+ * then the header puts them under BG anyway.
  */
 @Composable
-internal fun largestValueSize(available: Dp, sideBySide: Boolean): ValueTextSize {
-    val sizes = valueTextSizes()
+internal fun largestValueSize(available: Dp, sideBySide: Boolean, solo: Boolean = false): ValueTextSize {
+    val allSizes = soloValueTextSizes()
+    val twoValueCount = valueTextSizes().size
     // Each measured every time, so the composition stays the same whichever one fits
-    val needed = sizes.map { size -> iobCobValuesWidth(size).let { if (sideBySide) it * 2 + AapsSpacing.medium else it } }
-    return sizes.indices.lastOrNull { needed[it] <= available }?.let { sizes[it] } ?: sizes.first()
+    val needed = allSizes.map { size -> iobCobValuesWidth(size).let { if (sideBySide) it * 2 + AapsSpacing.medium else it } }
+    val count = if (solo) allSizes.size else twoValueCount
+    return (0 until count).lastOrNull { needed[it] <= available }?.let { allSizes[it] } ?: allSizes.first()
 }
 
 /**

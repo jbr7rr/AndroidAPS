@@ -85,7 +85,12 @@ class ChipsViewModel(
             if (lastCarbsTime < lastRun.lastAPSRun) carbsReq = constraintsProcessed.carbsReq
         }
 
-        CobUiState(text = cobText, carbsReq = carbsReq, cobValue = cobInfo.displayCob ?: 0.0)
+        CobUiState(
+            text = cobText,
+            carbsReq = carbsReq,
+            cobValue = cobInfo.displayCob ?: 0.0,
+            futureCarbs = cobInfo.futureCarbs
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),

@@ -18,13 +18,24 @@ data class IobUiState(
 /**
  * @param text the COB value with its unit, e.g. "12 g"
  * @param carbsReq the carbs the loop asks for, in g, shown under the value; 0 when none are asked for
+ * @param futureCarbs future scheduled carbs in g, if any
  */
 @Immutable
 data class CobUiState(
     val text: String = "",
     val carbsReq: Int = 0,
-    val cobValue: Double = 0.0
-)
+    val cobValue: Double = 0.0,
+    val futureCarbs: Double = 0.0
+) {
+
+    /**
+     * Whether COB has anything non-zero to display in the overview header: at least 1 g of COB
+     * (matching `CobInfo.displayText`, which truncates to whole grams), any future carbs, or a
+     * carbs-required prompt from the loop.
+     */
+    val hasDisplayableCob: Boolean
+        get() = cobValue.toInt() > 0 || futureCarbs > 0.0 || carbsReq > 0
+}
 
 @Immutable
 data class SensitivityUiState(

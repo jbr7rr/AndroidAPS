@@ -204,4 +204,76 @@ class IobCobValuesTest {
         assertThat(shown.text.substring(unit.start, unit.end)).isEqualTo(" U")
         assertThat(unit.item.fontSize.value).isLessThan(size!!.value.fontSize.value)
     }
+
+    @Test
+    fun cobIsHiddenAndIobIsCenteredWhenCobIsZero() {
+        compose.setContent {
+            screen.Content {
+                Box(Modifier.width(300.dp)) {
+                    IobCobValues(
+                        iobUiState = IobUiState(text = "1.20 U", iobTotal = 1.2),
+                        cobUiState = CobUiState(text = "0 g", carbsReq = 0, cobValue = 0.0),
+                        onIobClick = {},
+                        stacked = false
+                    )
+                }
+            }
+        }
+        compose.onAllNodesWithText("COB", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("0 g", useUnmergedTree = true).assertCountEquals(0)
+        val iobBounds = compose.onNodeWithText("1.20 U", useUnmergedTree = true).getBoundsInRoot()
+        val iobCenter = (iobBounds.left + iobBounds.right) / 2
+        assertThat(iobCenter.value).isWithin(2f).of(150f)
+    }
+
+    @Test
+    fun cobIsHiddenWhenFractionalCobRoundsToZeroGrams() {
+        compose.setContent {
+            screen.Content {
+                IobCobValues(
+                    iobUiState = IobUiState(text = "1.20 U", iobTotal = 1.2),
+                    cobUiState = CobUiState(text = "0 g", carbsReq = 0, cobValue = 0.4),
+                    onIobClick = {},
+                    stacked = false
+                )
+            }
+        }
+        compose.onAllNodesWithText("COB", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("0 g", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun cobStaysVisibleWhenCarbsAreRequiredOrFutureCarbsExist() {
+        var cobState by mutableStateOf(CobUiState(text = "0 g", carbsReq = 25, cobValue = 0.0))
+        compose.setContent {
+            screen.Content {
+                IobCobValues(
+                    iobUiState = IobUiState(text = "1.20 U", iobTotal = 1.2),
+                    cobUiState = cobState,
+                    onIobClick = {},
+                    stacked = false
+                )
+            }
+        }
+        compose.onNodeWithText("25 g required", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("0 g", useUnmergedTree = true).assertIsDisplayed()
+
+        cobState = CobUiState(text = "0 g(20)", carbsReq = 0, cobValue = 0.0, futureCarbs = 20.0)
+        compose.waitForIdle()
+        compose.onNode(hasText("COB") and hasText("0 g(20)")).assertExists()
+    }
+
+    @Test
+    fun soloIobCanGrowLargerThanSideBySideWhenRoomAllows() {
+        lateinit var sideBySideSize: ValueTextSize
+        lateinit var soloSize: ValueTextSize
+        compose.setContent {
+            screen.Content {
+                sideBySideSize = largestValueSize(available = 200.dp, sideBySide = true, solo = false)
+                soloSize = largestValueSize(available = 200.dp, sideBySide = false, solo = true)
+            }
+        }
+        compose.waitForIdle()
+        assertThat(soloSize.value.fontSize.value).isGreaterThan(sideBySideSize.value.fontSize.value)
+    }
 }

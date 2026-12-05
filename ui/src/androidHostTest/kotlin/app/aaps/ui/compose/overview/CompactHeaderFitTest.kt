@@ -127,7 +127,7 @@ class CompactHeaderFitTest {
                         for ((iobText, carbsReq) in listOf(iob to 0, iob to 100, smallNegativeIob to 0)) {
                             IobCobValues(
                                 iobUiState = IobUiState(text = iobText),
-                                cobUiState = CobUiState(text = cob, carbsReq = carbsReq),
+                                cobUiState = CobUiState(text = cob, carbsReq = carbsReq, cobValue = 100.0),
                                 onIobClick = {},
                                 stacked = !sideBySide,
                                 size = size

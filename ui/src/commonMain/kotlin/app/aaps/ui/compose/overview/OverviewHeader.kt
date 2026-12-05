@@ -258,12 +258,18 @@ internal fun OverviewHeader(
     }
     val sensitivityChip: @Composable () -> Unit = { SensitivityChipBlock(state = sensitivityUiState) }
     BoxWithConstraints(modifier = modifier) {
-        // The numbers as large as fit in the place they get, see largestValueSize
+        // The numbers as large as fit in the place they get, see largestValueSize.
+        // When COB is hidden, IOB is centered solo and can grow larger if it fits while keeping
+        // the CHIPS_BESIDE_BG column width stable so BG never shifts horizontally.
+        val showCob = cobUiState.hasDisplayableCob
         val beside = besideBgWidth(maxWidth)
+        val twoValuesBesideSize = largestValueSize(beside, sideBySide = true)
+        val chipsColumnWidth = maxOf(iobCobValuesWidth(twoValuesBesideSize) * 2 + AapsSpacing.medium, chipLinesWidth())
         val valueSize = when {
-            compact                                                      -> largestValueSize(maxWidth - horizontalPadding * 2, sideBySide = true)
-            clock != null || layout == HeaderLayout.CHIPS_BESIDE_BG -> largestValueSize(beside, sideBySide = true)
-            else                                                         -> largestValueSize(beside, sideBySide = false)
+            compact                                -> largestValueSize(maxWidth - horizontalPadding * 2, sideBySide = showCob, solo = !showCob)
+            clock != null                          -> largestValueSize(beside, sideBySide = showCob, solo = !showCob)
+            layout == HeaderLayout.CHIPS_BESIDE_BG -> if (showCob) twoValuesBesideSize else largestValueSize(chipsColumnWidth, sideBySide = false, solo = true)
+            else                                   -> largestValueSize(beside, sideBySide = false, solo = !showCob)
         }
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -341,9 +347,8 @@ internal fun OverviewHeader(
 
                 layout == HeaderLayout.CHIPS_BESIDE_BG -> {
                     // IOB and COB side by side beside BG, the chips under them in two lines. As wide as the usual
-                    // values need at this font, not the live ones, so BG does not move when a chip comes or goes;
+                    // values need at this font, not the live ones, so BG does not move when a chip or COB comes or goes;
                     // the gaps as in the layout below.
-                    val columnWidth = maxOf(iobCobValuesWidth(valueSize) * 2 + AapsSpacing.medium, chipLinesWidth())
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = VisibleGaps(runningModeRingVisibleStart(circle), runningModeRingVisibleEnd(circle)),
@@ -352,7 +357,7 @@ internal fun OverviewHeader(
                         ring()
                         Column(
                             verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
-                            modifier = Modifier.width(columnWidth)
+                            modifier = Modifier.width(chipsColumnWidth)
                         ) {
                             IobCobValues(iobUiState = iobUiState, cobUiState = cobUiState, onIobClick = onIobChipClick, stacked = false, size = valueSize)
                             ChipLines(
