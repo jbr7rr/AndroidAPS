@@ -3,6 +3,7 @@ package app.aaps.plugins.aps.openAPSSMB
 import androidx.collection.LongSparseArray
 import app.aaps.core.data.aps.SMBDefaults
 import app.aaps.core.data.model.GlucoseUnit
+import app.aaps.core.data.model.InsulinModel
 import app.aaps.core.data.model.getPassedDurationToTimeInMinutes
 import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.data.time.SystemTimeZone
@@ -64,6 +65,10 @@ import app.aaps.core.ui.compose.icons.IcPluginOpenAPS
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.events.EventOpenAPSUpdateGui
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
+import kotlin.time.TimeSource
 import app.aaps.plugins.aps.events.EventResetOpenAPSGui
 import app.aaps.plugins.aps.keys.ApsIntentKey
 import app.aaps.plugins.aps.openAPS.TddStatus
@@ -290,6 +295,23 @@ open class OpenAPSSMBPlugin(
             aapsLogger.debug(LTag.APS, rh.gs(CoreUiStrings.no_profile_set))
             return@withContext
         }
+        // Refuse to run on an invalid insulin model instead of dosing with a curve that is not
+        // the one the user selected. ICfg.isUsable also covers the DB sentinel and bad PD params.
+        if (!profile.iCfg.isUsable) {
+            rxBus.send(EventResetOpenAPSGui(rh.gs(ApsStrings.openapsma_invalid_insulin)))
+            aapsLogger.error(LTag.APS, "Refusing to run: insulin '${profile.iCfg.insulinLabel}' is not usable")
+            return@withContext
+        }
+        // A contributing bolus with an unusable model (e.g. corrupt PD params) would otherwise
+        // silently contribute zero IOB and risk overdelivery. Refuse APS instead.
+        val nowForBolusCheck = dateUtil.now()
+        val unusableBolus = persistenceLayer.getBolusesFromTime(nowForBolusCheck - profile.iCfg.iobEndTime, true)
+            .firstOrNull { it.isValid && it.timestamp < nowForBolusCheck && it.amount != 0.0 && !it.iCfg.isUsable }
+        if (unusableBolus != null) {
+            rxBus.send(EventResetOpenAPSGui(rh.gs(ApsStrings.openapsma_invalid_insulin)))
+            aapsLogger.error(LTag.APS, "Refusing to run: contributing bolus at ${unusableBolus.timestamp} has unusable insulin '${unusableBolus.iCfg.insulinLabel}'")
+            return@withContext
+        }
         if (!isEnabled()) {
             rxBus.send(EventResetOpenAPSGui(rh.gs(ApsStrings.openapsma_disabled)))
             aapsLogger.debug(LTag.APS, rh.gs(ApsStrings.openapsma_disabled))
@@ -300,7 +322,6 @@ open class OpenAPSSMBPlugin(
             aapsLogger.debug(LTag.APS, rh.gs(ApsStrings.openapsma_no_glucose_data))
             return@withContext
         }
-
         val inputConstraints = ConstraintObject(0.0, aapsLogger) // fake. only for collecting all results
 
         if (!hardLimits.checkHardLimits(profile.iCfg.dia, InterfacesStrings.profile_dia, hardLimits.diaRange())) return@withContext
@@ -458,6 +479,9 @@ open class OpenAPSSMBPlugin(
             return@withContext
         }
 
+        val waveSnapshot = gatherWaveSnapshot(now, profile)
+        val smbFactor = preferences.get(DoubleKey.ApsSmbFactor)
+
         aapsLogger.debug(LTag.APS, ">>> Invoking determine_basal SMB <<<")
         aapsLogger.debug(LTag.APS, "Glucose status:     $glucoseStatus")
         aapsLogger.debug(LTag.APS, "Current temp:       $currentTemp")
@@ -468,6 +492,8 @@ open class OpenAPSSMBPlugin(
         aapsLogger.debug(LTag.APS, "MicroBolusAllowed:  $microBolusAllowed")
         aapsLogger.debug(LTag.APS, "flatBGsDetected:    $flatBGsDetected")
         aapsLogger.debug(LTag.APS, "DynIsfMode:         $dynIsfMode")
+        aapsLogger.debug(LTag.APS, "WaveEnabled:        ${waveSnapshot.settings.enabled}")
+        aapsLogger.debug(LTag.APS, "SmbFactor:          $smbFactor")
 
         determineBasalSMB.determine_basal(
             glucose_status = glucoseStatus,
@@ -479,7 +505,9 @@ open class OpenAPSSMBPlugin(
             microBolusAllowed = microBolusAllowed,
             currentTime = now,
             flatBGsDetected = flatBGsDetected,
-            dynIsfMode = effectiveDynIsfMode
+            dynIsfMode = effectiveDynIsfMode,
+            waveSnapshot = waveSnapshot,
+            smbFactor = smbFactor
         ).also {
             val determineBasalResult = apsResultProvider().with(it)
             // Preserve input data
@@ -497,6 +525,78 @@ open class OpenAPSSMBPlugin(
         }
 
         rxBus.send(EventOpenAPSUpdateGui())
+    }
+
+    /**
+     * Gathers the Wave (Tsunami Activity Engine) snapshot inside the suspend plugin invoke path,
+     * keeping [DetermineBasalSMB.determine_basal] pure and non-suspend.
+     *
+     * Short-circuits immediately when Wave is disabled so no extra persistence or IOB work runs.
+     * The future-activity window deliberately uses `iCfg.peak` (65 min Lyumjev PD, 51 min Custom PD)
+     * while `activityAtPeak` evaluates the model's dose-dependent peak amplitude.
+     */
+    internal suspend fun gatherWaveSnapshot(now: Long, profile: EffectiveProfile): WaveSnapshot {
+        val enabled = preferences.get(BooleanKey.ApsWaveEnable)
+        if (!enabled) return WaveSnapshot.Disabled
+
+        val mark = TimeSource.Monotonic.markNow()
+        val settings = WaveSettings(
+            enabled = true,
+            insulinReqPct = preferences.get(DoubleKey.ApsWaveInsReqPct),
+            startHour = preferences.get(IntKey.ApsWaveStartTime),
+            endHour = preferences.get(IntKey.ApsWaveEndTime),
+            maxMinutesOfBasalToLimitSmb = preferences.get(IntKey.ApsWaveMaxMinutesOfBasalToLimitSmb),
+            useSmbCap = preferences.get(BooleanKey.ApsWaveUseSMBCap),
+            smbCap = preferences.get(DoubleKey.ApsWaveSmbCap),
+            useAdjustedSens = preferences.get(BooleanKey.ApsWaveUseAdjustedSens)
+        )
+        val iCfg = profile.iCfg
+        val currentHour = Instant.fromEpochMilliseconds(now).toLocalDateTime(TimeZone.currentSystemDefault()).hour
+        val lastBolusAmount = persistenceLayer.getNewestBolus()?.amount
+
+        var currentActivity = 0.0
+        for (i in -4..0) {
+            currentActivity += iobCobCalculator.calculateFromTreatmentsAndTemps(now - T.mins(i.toLong()).msecs(), profile).activity
+        }
+
+        var futureActivity = 0.0
+        val activityPredTime = iCfg.peak.toLong()
+        for (i in -4..0) {
+            futureActivity += iobCobCalculator.calculateFromTreatmentsAndTemps(now + T.mins(activityPredTime - i).msecs(), profile).activity
+        }
+
+        var sensorLagActivity = 0.0
+        val sensorLag = -10L
+        for (i in -4..0) {
+            sensorLagActivity += iobCobCalculator.calculateFromTreatmentsAndTemps(now + T.mins(sensorLag - i).msecs(), profile).activity
+        }
+
+        var historicActivity = 0.0
+        val activityHistoric = -20L
+        for (i in -2..2) {
+            historicActivity += iobCobCalculator.calculateFromTreatmentsAndTemps(now + T.mins(activityHistoric - i).msecs(), profile).activity
+        }
+
+        val activity = WaveActivitySnapshot(
+            currentActivity = Round.roundTo(currentActivity, 0.0001),
+            futureActivity = Round.roundTo(futureActivity, 0.0001),
+            sensorLagActivity = Round.roundTo(sensorLagActivity, 0.0001),
+            historicActivity = Round.roundTo(historicActivity, 0.0001),
+            dia = iCfg.dia
+        )
+        val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+        aapsLogger.debug(LTag.APS, "Wave snapshot gathered in ${elapsedMs}ms (peak=${iCfg.peak}m, isPd=${iCfg.insulinModel is InsulinModel.Pd})")
+
+        return WaveSnapshot(
+            settings = settings,
+            currentHour = currentHour,
+            lastBolusAmount = lastBolusAmount,
+            activity = activity,
+            dia = iCfg.dia,
+            peak = iCfg.peak,
+            isPd = iCfg.insulinModel is InsulinModel.Pd,
+            activityAtPeak = { amount -> iCfg.activityAtPeak(amount) }
+        )
     }
 
     override fun getGlucoseStatusData(allowOldData: Boolean): GlucoseStatus? = glucoseStatusCalculatorSMB.getGlucoseStatusData(allowOldData)
@@ -578,6 +678,7 @@ open class OpenAPSSMBPlugin(
             BooleanKey.ApsSensitivityRaisesTarget,
             BooleanKey.ApsResistanceLowersTarget,
             BooleanKey.ApsUseSmb,
+            DoubleKey.ApsSmbFactor,
             BooleanKey.ApsUseSmbWithHighTt,
             BooleanKey.ApsUseSmbAlways,
             BooleanKey.ApsUseSmbWithCob,
@@ -588,6 +689,20 @@ open class OpenAPSSMBPlugin(
             IntKey.ApsUamMaxMinutesOfBasalToLimitSmb,
             BooleanKey.ApsUseUam,
             IntKey.ApsCarbsRequestThreshold,
+            PreferenceSubScreenDef(
+                key = "wave_settings",
+                title = ApsStrings.wave_mode_settings_title,
+                items = listOf(
+                    BooleanKey.ApsWaveEnable,
+                    IntKey.ApsWaveStartTime,
+                    IntKey.ApsWaveEndTime,
+                    BooleanKey.ApsWaveUseSMBCap,
+                    DoubleKey.ApsWaveSmbCap,
+                    IntKey.ApsWaveMaxMinutesOfBasalToLimitSmb,
+                    DoubleKey.ApsWaveInsReqPct,
+                    BooleanKey.ApsWaveUseAdjustedSens
+                )
+            ),
             PreferenceSubScreenDef(
                 key = "absorption_smb_advanced",
                 title = CoreUiStrings.advanced_settings_title,
