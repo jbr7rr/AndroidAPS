@@ -73,6 +73,11 @@ fun typographyScaleFor(shortSideDp: Int, longSideDp: Int): Float {
 }
 
 /**
+ * CompositionLocal indicating whether the active theme is the True Black (AMOLED) variant.
+ */
+internal val LocalIsTrueBlack = compositionLocalOf { false }
+
+/**
  * CompositionLocal providing the tablet typography/dimension scale factor.
  * 1f on phones, up to 1.5f on tablets, see [typographyScaleFor]. Use to scale dp dimensions
  * (icon sizes, custom shapes) so they match the scaled typography.
@@ -275,6 +280,14 @@ object AapsTheme {
         get() = LocalAapsTypography.current
 
     /**
+     * Whether the active theme is [UiMode.TRUE_BLACK] (AMOLED pure black).
+     */
+    val isTrueBlack: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalIsTrueBlack.current
+
+    /**
      * Centralized spacing and dimension constants.
      * Provides generic spacing scale and domain-specific dimensions.
      *
@@ -373,6 +386,7 @@ fun AapsTheme(
         LocalGeneralColors provides generalColors,
         LocalSnackbarColors provides snackbarColors,
         LocalAapsScale provides typographyScale,
+        LocalIsTrueBlack provides (uiMode == UiMode.TRUE_BLACK),
     ) {
         MaterialTheme(
             colorScheme = scheme,

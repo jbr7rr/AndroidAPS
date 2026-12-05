@@ -88,6 +88,16 @@ private val BAND_WIDTH = 4.dp
 /** The target band: grey, with no core line, which would look like the grid again. */
 private const val TARGET_BAND_ALPHA = 0.2f
 
+/** The LOW and HIGH bands in True Black mode, matching 4.0.1: soft band + thin core line. */
+private const val RANGE_BAND_ALPHA = 0.2f
+private const val RANGE_CORE_ALPHA = 0.6f
+private val RANGE_CORE_WIDTH = 0.5.dp
+
+/** Softer 4.0.1 BG graph colors for True Black mode so dots and range bands are not neon on pure black. */
+private val TRUE_BLACK_GRAPH_BG_IN_RANGE = Color(0xFF5CD66A)
+private val TRUE_BLACK_GRAPH_BG_HIGH = Color(0xFFE3D45A)
+private val TRUE_BLACK_GRAPH_BG_LOW = Color(0xFFEF6060)
+
 /** Strength of the green area between LOW and HIGH in its middle, the same as in 4.0.0. */
 private const val IN_RANGE_AREA_ALPHA = 0.2f
 
@@ -242,12 +252,13 @@ fun BgGraphCompose(
     val modelProducer = remember { CartesianChartModelProducer() }
 
     // Colors from theme (stable - won't change)
-    val regularColor = AapsTheme.generalColors.originalBgValue
-    // The readings have the colours of the BG circle, so a dot and the big number match. The in-range area
-    // is in the in-range green.
-    val lowColor = AapsTheme.generalColors.bgLow
-    val inRangeColor = AapsTheme.generalColors.bgInRange
-    val highColor = AapsTheme.generalColors.bgHigh
+    val isTrueBlack = AapsTheme.isTrueBlack
+    val regularColor = if (isTrueBlack) AapsTheme.generalColors.originalBgValue else MaterialTheme.colorScheme.onSurface
+    // In True Black mode, use the softer 4.0.1 graph colors and LOW/HIGH bands instead of the green in-range area.
+    // In Light/Dark modes, keep the 4.0.2 colors and green in-range area.
+    val lowColor = if (isTrueBlack) TRUE_BLACK_GRAPH_BG_LOW else AapsTheme.generalColors.bgLow
+    val inRangeColor = if (isTrueBlack) TRUE_BLACK_GRAPH_BG_IN_RANGE else AapsTheme.generalColors.bgInRange
+    val highColor = if (isTrueBlack) TRUE_BLACK_GRAPH_BG_HIGH else AapsTheme.generalColors.bgHigh
     // Neutral, so it does not read as a second range next to the LOW and HIGH bands
     val targetLineColor = MaterialTheme.colorScheme.onSurfaceVariant
     val activityColor = AapsTheme.elementColors.activity
@@ -326,11 +337,12 @@ fun BgGraphCompose(
                     component = ShapeComponent(
                         fill = Fill(Color.Transparent),
                         shape = CircleShape,
-                        // Small and faint: detail for a closer look, not noise around the curve
-                        strokeFill = Fill(regularColor.copy(alpha = 0.2f)),
+                        // Crisp hollow ring behind bucketed dots: tucks cleanly when raw == bucketed,
+                        // stands out clearly whenever raw CGM readings diverge from the smoothed curve
+                        strokeFill = Fill(regularColor.copy(alpha = 0.5f)),
                         strokeThickness = 1.dp
                     ),
-                    size = 3.dp
+                    size = 5.dp
                 )
             )
         )
@@ -402,21 +414,40 @@ fun BgGraphCompose(
     }
 
     // =========================================================================
-    // Target band (layer 1) on the start (BG) axis
+    // Reference bands (layer 1) on the start (BG) axis
     // =========================================================================
 
-    // A soft grey band at the target. A layer and not a decoration: the layers are drawn after the grid, and this
-    // one before BG, so the grid passes behind the band and the readings stay on top of it. LOW and HIGH have no
-    // band or line: they are the edges of the green in-range area, see InRangeArea.
-    val bandLines = remember(targetLineColor) {
-        listOf(
-            LineCartesianLayer.Line(
-                fill = LineCartesianLayer.LineFill.single(Fill(targetLineColor.copy(alpha = TARGET_BAND_ALPHA))),
-                stroke = LineCartesianLayer.LineStroke.Continuous(thickness = BAND_WIDTH),
-                areaFill = null,
-                interpolator = Square
-            )
+    // A soft grey band at the target. In True Black mode, LOW and HIGH also get the 4.0.1 soft band + thin
+    // core line instead of the green in-range area. Always 5 lines matching block 2 in submitBgModel so switching
+    // themes never mismatches the series count.
+    val bandLines = remember(isTrueBlack, targetLineColor, lowColor, highColor) {
+        fun band(color: Color, alpha: Float, width: Dp) = LineCartesianLayer.Line(
+            fill = LineCartesianLayer.LineFill.single(Fill(color.copy(alpha = alpha))),
+            stroke = LineCartesianLayer.LineStroke.Continuous(thickness = width),
+            areaFill = null,
+            interpolator = Square
         )
+        val hidden = LineCartesianLayer.Line(
+            fill = LineCartesianLayer.LineFill.single(Fill(Color.Transparent)),
+            areaFill = null
+        )
+        if (isTrueBlack) {
+            listOf(
+                band(targetLineColor, TARGET_BAND_ALPHA, BAND_WIDTH),
+                band(lowColor, RANGE_BAND_ALPHA, BAND_WIDTH),
+                band(highColor, RANGE_BAND_ALPHA, BAND_WIDTH),
+                band(lowColor, RANGE_CORE_ALPHA, RANGE_CORE_WIDTH),
+                band(highColor, RANGE_CORE_ALPHA, RANGE_CORE_WIDTH)
+            )
+        } else {
+            listOf(
+                band(targetLineColor, TARGET_BAND_ALPHA, BAND_WIDTH),
+                hidden,
+                hidden,
+                hidden,
+                hidden
+            )
+        }
     }
 
     // =========================================================================
@@ -533,11 +564,11 @@ fun BgGraphCompose(
             profileUtil.fromMgdlToStringInUnits(profileUtil.convertToMgdl(value, profileUtil.units))
         }
     }
-    // The range between LOW and HIGH as a green area, as in 4.0.0, a little weaker at its edges
+    // The range between LOW and HIGH as a green area, omitted in True Black mode where LOW/HIGH bands are drawn instead
     val lowMark = chartConfig.lowMark
     val highMark = chartConfig.highMark
-    val inRangeArea = remember(lowMark, highMark, inRangeColor) {
-        InRangeArea(low = lowMark, high = highMark, color = inRangeColor)
+    val inRangeArea = remember(isTrueBlack, lowMark, highMark, inRangeColor) {
+        if (isTrueBlack) null else InRangeArea(low = lowMark, high = highMark, color = inRangeColor)
     }
     val decorations = remember(inRangeArea, nowLine, clockChanges, treatmentLabels, inspectLine) {
         listOfNotNull(inRangeArea, nowLine, clockChanges, treatmentLabels, inspectLine)
@@ -780,7 +811,8 @@ private suspend fun submitBgModel(
             }
         }
 
-        // Block 2 → Target band (layer 1, start axis)
+        // Block 2 → Target, LOW and HIGH bands (layer 1, start axis), in the order of bandLines:
+        // the target, the LOW and HIGH bands, then the LOW and HIGH core lines (hidden outside True Black)
         lineModel {
             if (input.targetData.targets.size >= 2) {
                 val pts = input.targetData.targets
@@ -790,6 +822,10 @@ private suspend fun submitBgModel(
             } else {
                 // Dummy series - invisible at y=0
                 series(x = listOf(0.0, 1.0), y = listOf(0.0, 0.0))
+            }
+            val fullWidth = listOf(0.0, input.maxX)
+            for (value in listOf(chartConfig.lowMark, chartConfig.highMark, chartConfig.lowMark, chartConfig.highMark)) {
+                series(x = fullWidth, y = listOf(value, value))
             }
         }
 

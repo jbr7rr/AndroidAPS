@@ -38,6 +38,7 @@ class AapsThemeTest {
         lateinit var elementColors: ElementColors
         lateinit var snackbarColors: SnackbarColors
         lateinit var profileHelperColors: ProfileHelperColors
+        var isTrueBlack = false
 
         setThemeContent(modeFlow) {
             scheme = MaterialTheme.colorScheme
@@ -45,8 +46,10 @@ class AapsThemeTest {
             elementColors = AapsTheme.elementColors
             snackbarColors = AapsTheme.snackbarColors
             profileHelperColors = AapsTheme.profileHelperColors
+            isTrueBlack = AapsTheme.isTrueBlack
         }
 
+        assertThat(isTrueBlack).isTrue()
         assertThat(scheme).isEqualTo(TrueBlackColorScheme)
         assertThat(scheme.background).isEqualTo(Color.Black)
         assertThat(scheme.surface).isEqualTo(Color.Black)
@@ -75,13 +78,16 @@ class AapsThemeTest {
         lateinit var scheme: ColorScheme
         lateinit var generalColors: GeneralColors
         lateinit var elementColors: ElementColors
+        var isTrueBlack = true
 
         setThemeContent(modeFlow) {
             scheme = MaterialTheme.colorScheme
             generalColors = AapsTheme.generalColors
             elementColors = AapsTheme.elementColors
+            isTrueBlack = AapsTheme.isTrueBlack
         }
 
+        assertThat(isTrueBlack).isFalse()
         assertThat(scheme).isEqualTo(DarkColorScheme)
         assertThat(scheme.background).isNotEqualTo(Color.Black)
         assertThat(generalColors).isEqualTo(DarkGeneralColors)
@@ -89,10 +95,12 @@ class AapsThemeTest {
 
         modeFlow.value = UiMode.TRUE_BLACK.stringValue
         compose.waitForIdle()
+        assertThat(isTrueBlack).isTrue()
         assertThat(scheme).isEqualTo(TrueBlackColorScheme)
 
         modeFlow.value = UiMode.LIGHT.stringValue
         compose.waitForIdle()
+        assertThat(isTrueBlack).isFalse()
         assertThat(scheme).isEqualTo(LightColorScheme)
         assertThat(generalColors).isEqualTo(LightGeneralColors)
         assertThat(elementColors).isEqualTo(LightElementColors)
