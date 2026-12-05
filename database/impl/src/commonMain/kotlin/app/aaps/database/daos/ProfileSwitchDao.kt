@@ -56,12 +56,15 @@ internal interface ProfileSwitchDao : ProfileSwitchDaoWorkaround {
     @Query("SELECT * FROM $TABLE_PROFILE_SWITCHES WHERE dateCreated > :since AND dateCreated <= :until LIMIT :limit OFFSET :offset")
     suspend fun getNewEntriesSince(since: Long, until: Long, limit: Int, offset: Int): List<ProfileSwitch>
 
-    @Query("UPDATE $TABLE_PROFILE_SWITCHES SET insulinLabel = :label, insulinEndTime = :end, insulinPeakTime = :peak, concentration = :conc WHERE insulinEndTime = -1 AND referenceId IS NULL")
-    suspend fun bulkMigrateInsulinConfig(label: String, end: Long, peak: Long, conc: Double): Int
+    @Query("UPDATE $TABLE_PROFILE_SWITCHES SET insulinLabel = :label, insulinEndTime = :end, insulinPeakTime = :peak, concentration = :conc, insulinModel = :insulinModel WHERE insulinEndTime = -1 AND referenceId IS NULL")
+    suspend fun bulkMigrateInsulinConfig(label: String, end: Long, peak: Long, conc: Double, insulinModel: String = """{"type":"BILINEAR"}"""): Int
 
     /** Rows the migration to v33 left with their own DIA but no peak. Each keeps its DIA. */
     @Query("UPDATE $TABLE_PROFILE_SWITCHES SET insulinLabel = :label, insulinPeakTime = :peak WHERE insulinEndTime > 0 AND insulinPeakTime = -1 AND referenceId IS NULL")
     suspend fun fillMissingInsulinPeak(label: String, peak: Long): Int
+
+    @Query("""UPDATE $TABLE_PROFILE_SWITCHES SET insulinEndTime = :endTime, concentration = :conc, insulinModel = :insulinModel WHERE insulinLabel = :legacyLabel AND insulinModel = '{"type":"BILINEAR"}' AND referenceId IS NULL""")
+    suspend fun backfillPdModelByLabel(legacyLabel: String, endTime: Long, conc: Double, insulinModel: String): Int
 }
 
 internal suspend fun ProfileSwitchDao.insertNewEntryImpl(entry: ProfileSwitch): Long {

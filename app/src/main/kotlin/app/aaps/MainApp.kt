@@ -15,6 +15,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
 import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.GlucoseUnit
+import app.aaps.core.data.model.InsulinModelCodec
 import app.aaps.core.data.model.TE
 import app.aaps.core.data.model.TT
 import app.aaps.core.data.model.TTPreset
@@ -767,10 +768,6 @@ class MainApp : Application(), MetroMemberInjector, MetroViewModelFactoryOwner, 
         // migration32to33 carries the v3 columns across, so for a profile switch the row already knows. The
         // legacy preferences answer the rows that have nothing, boluses above all - v3 never stamped one.
         //
-        // The record, not profileFunction.getProfile(): this runs before app init completes, and no profile
-        // is handed out until then. getRunningOrRequestedICfg() rejects an unusable iCfg, so a running row
-        // that still carries the sentinel falls through instead of writing the sentinel back over itself.
-        //
         // First the rows that kept their own DIA but lost the peak: what a 3.x AAPSClient stored for every
         // profile switch it got from Nightscout. Each keeps its DIA and gets the peak of the v3 insulin
         // selection. Before the plan, so that the running record is a whole insulin again and answers it -
@@ -779,8 +776,12 @@ class MainApp : Application(), MetroMemberInjector, MetroViewModelFactoryOwner, 
         val filledPs = repository.fillMissingProfileSwitchInsulinPeak(missingPeak.nickname, missingPeak.peakTime)
         val filledEps = repository.fillMissingEffectiveProfileSwitchInsulinPeak(missingPeak.nickname, missingPeak.peakTime)
 
+        // The running record from the database, not profileFunction.getProfile(): this runs before app
+        // init completes, and no profile is handed out until then. Read it directly rather than through
+        // getRunningOrRequestedICfg(), which rejects an unusable model; an invalid model must be kept and
+        // repaired visibly, not replaced. InsulinMigration.plan still filters the sentinel itself.
         val plan = insulinMigration.plan(
-            recordICfg = profileFunction.getRunningOrRequestedICfg(),
+            recordICfg = persistenceLayer.getEffectiveProfileSwitchActiveAt(dateUtil.now())?.iCfg,
             legacy = legacyInsulin,
             harvest = profileDia,
             activeProfileName = persistenceLayer.getEffectiveProfileSwitchActiveAt(dateUtil.now())?.originalProfileName
@@ -811,15 +812,38 @@ class MainApp : Application(), MetroMemberInjector, MetroViewModelFactoryOwner, 
         val end = runningICfg.insulinEndTime
         val peak = runningICfg.insulinPeakTime
         val conc = runningICfg.concentration
+        val modelJson = InsulinModelCodec.encodeToString(runningICfg.insulinModel)
+        val bolusBackfill = insulinMigration.bolusBackfillPlan(runningICfg, dateUtil.now())
 
         config.updateInitProgress(rh.gs(R.string.migrating_profile_switches))
-        val migratedPs = repository.bulkMigrateProfileSwitchInsulinConfig(label, end, peak, conc)
+        val migratedPs = repository.bulkMigrateProfileSwitchInsulinConfig(label, end, peak, conc, modelJson)
 
         config.updateInitProgress(rh.gs(R.string.migrating_effective_profile_switches))
-        val migratedEps = repository.bulkMigrateEffectiveProfileSwitchInsulinConfig(label, end, peak, conc)
+        val migratedEps = repository.bulkMigrateEffectiveProfileSwitchInsulinConfig(label, end, peak, conc, modelJson)
 
         config.updateInitProgress(rh.gs(R.string.migrating_boluses))
-        val migratedBoluses = repository.bulkMigrateBolusInsulinConfig(label, end, peak, conc)
+        // Wavez PD backfill policy: only sentinel boluses within the last 8 h receive a usable PD model;
+        // older boluses stay bilinear, and an invalid PD model is never stamped onto any bolus.
+        val migratedBoluses =
+            repository.bulkMigrateBolusInsulinConfigFromTime(
+                label, end, peak, conc, bolusBackfill.recentModelJson, bolusBackfill.cutoffTimestamp
+            ) + repository.bulkMigrateBolusInsulinConfigBeforeTime(
+                label, end, peak, conc, bolusBackfill.olderModelJson, bolusBackfill.cutoffTimestamp
+            )
+
+        // Backfill carried-over v3 profile switch rows whose insulinModel defaulted to BILINEAR in DB 37,
+        // matching by exact v3 PD label rather than peak time, and normalizing DIA to the fixed 8 h PD duration.
+        var backfilledPdSwitches = 0
+        for (rule in insulinMigration.legacyProfileSwitchPdRules(legacyInsulin)) {
+            val encodedRuleModel = InsulinModelCodec.encodeToString(rule.model)
+            val endTime = rule.model.durationMinutes * 60_000L
+            backfilledPdSwitches += repository.backfillProfileSwitchPdModelByLabel(rule.legacyLabel, endTime, rule.concentration, encodedRuleModel)
+            backfilledPdSwitches += repository.backfillEffectiveProfileSwitchPdModelByLabel(rule.legacyLabel, endTime, rule.concentration, encodedRuleModel)
+        }
+        if (backfilledPdSwitches > 0) {
+            profileFunction.invalidateCache()
+            aapsLogger.info(LTag.CORE, "Wavez PD backfill updated $backfilledPdSwitches historical profile switch records")
+        }
 
         val totalMigrated = filledPs + filledEps + migratedPs + migratedEps + migratedBoluses
         if (totalMigrated > 0) {
